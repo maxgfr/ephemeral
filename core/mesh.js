@@ -1,7 +1,7 @@
 // Thin wrapper over Trystero: tracked presence, several listeners per event,
 // cached actions. Trystero 0.25 only allows one handler per event property,
 // so everything here fans out to Sets.
-import { joinRoom, selfId } from '../vendor/trystero-0.25.4.js'
+import { joinRoom, selfId } from '../vendor/trystero.js'
 
 export { selfId }
 

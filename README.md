@@ -103,7 +103,7 @@ The room's cryptography is [pqbox](https://github.com/maxgfr/pqbox), a post-quan
 - When the presenter reloads, a fresh signed `hello` resets the sequence.
 - pqbox reads `pqbox-max` objects only: a key or signature of another suite, or a classical one, is refused.
 
-A public key is 2,695 bytes and a signature 4,729, so a `hello` is about 15 KB of hex and a `state` carries about 9.5 KB of signature on top of its payload; Trystero splits them into chunks. pqbox runs as WebAssembly, embedded in `vendor/pqbox-*.js` (about 650 KB, 260 KB gzipped) and initialized synchronously on import: no `.wasm` file is fetched, so it works from any static host. The room page loads it only when a room opens; the widget never does.
+A public key is 2,695 bytes and a signature 4,729, so a `hello` is about 15 KB of hex and a `state` carries about 9.5 KB of signature on top of its payload; Trystero splits them into chunks. pqbox runs as WebAssembly, embedded in `vendor/pqbox.js` (about 650 KB, 260 KB gzipped) and initialized synchronously on import: no `.wasm` file is fetched, so it works from any static host. The room page loads it only when a room opens; the widget never does.
 
 The presenter is the only aggregator: one vote per participant (voter ID, or peer ID without one), re-broadcast at most every 300 ms.
 
@@ -151,7 +151,7 @@ BASE=https://maxgfr.github.io/ephemeral npm test
 npm run og                                 # regenerate site/og.png
 ```
 
-Third-party code is bundled into `vendor/` by `scripts/vendor.sh` from the versions locked in `package-lock.json`; the build is reproducible, and the site itself never runs npm. `package.json` exists for that script and for Dependabot only. CI rebuilds `vendor/` and fails if it differs from what is committed, so after a dependency bump run `scripts/vendor.sh`, commit the result, and update the import paths if a version in a file name changed.
+Third-party code is bundled into `vendor/` by `scripts/vendor.sh` from the versions locked in `package-lock.json`; the build is reproducible, and the site itself never runs npm. `package.json` exists for that script and for Dependabot only. CI rebuilds `vendor/` and fails if it differs from what is committed, so after a manual dependency bump run `scripts/vendor.sh` and commit the result. File names carry no version (each file's banner and `vendor/LICENSES.md` do), so imports never change. Dependabot PRs need no manual step: `.github/workflows/dependabot-vendor.yml` rebuilds `vendor/` with a read-only token, tests it, commits it to the PR branch as a GitHub-signed commit, and runs CI on the new head.
 
 ## Ideas
 

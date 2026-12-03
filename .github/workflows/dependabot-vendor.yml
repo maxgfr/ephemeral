@@ -1,0 +1,123 @@
+name: Dependabot vendor
+
+# vendor/ is committed and must be exactly what scripts/vendor.sh builds from
+# package-lock.json. On Dependabot PRs this workflow rebuilds it, tests the
+# result, commits it to the PR branch if it changed, and runs CI on the new
+# head commit, so dependency bumps need no manual step.
+#
+# Runs only on PRs opened and pushed by Dependabot from this repository. A
+# human push to the branch (actor != dependabot[bot]) skips it.
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: dependabot-vendor-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Runs the dependency code (npm ci, esbuild) with a read-only token.
+  build:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: scripts/vendor.sh
+      - name: Tests on the rebuilt vendor/
+        run: node --test
+      - name: Did vendor/ change?
+        id: diff
+        run: |
+          git add -A vendor
+          if git diff --cached --quiet -- vendor; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff --cached --stat -- vendor
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vendor
+          path: vendor/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Runs no code from the dependencies: only git, gh and jq.
+  commit:
+    needs: build
+    if: needs.build.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # commit vendor/ to the PR branch
+      actions: write # dispatch CI on the new head commit
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Replace vendor/ with the rebuilt files
+        run: rm -rf vendor
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendor
+          path: vendor
+      - name: Commit vendor/ to the PR branch
+        # With createCommitOnBranch rather than git push: GitHub signs the
+        # commit, and expectedHeadOid makes it fail instead of overwriting if
+        # Dependabot pushed to the branch in the meantime.
+        run: |
+          set -euo pipefail
+          # File contents go through files, not arguments: one argument is capped at
+          # 128 KiB on Linux, and vendor/pqbox.js is far larger.
+          git add -A vendor
+          cd "$RUNNER_TEMP"
+          echo '[]' > additions.json
+          echo '[]' > deletions.json
+          while IFS=$'\t' read -r status path; do
+            if [ "$status" = D ]; then
+              jq -c --arg path "$path" '. + [{path: $path}]' deletions.json > next.json
+              mv next.json deletions.json
+            else
+              base64 -w0 "$GITHUB_WORKSPACE/$path" > blob.b64
+              jq -c --arg path "$path" --rawfile contents blob.b64 \
+                '. + [{path: $path, contents: $contents}]' additions.json > next.json
+              mv next.json additions.json
+            fi
+          done < <(git -C "$GITHUB_WORKSPACE" diff --cached --name-status --no-renames -- vendor)
+          jq -n \
+            --arg repo "$REPO" --arg branch "$BRANCH" --arg head "$HEAD_SHA" \
+            --slurpfile additions additions.json --slurpfile deletions deletions.json \
+            '{
+              query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+              variables: { input: {
+                branch: { repositoryNameWithOwner: $repo, branchName: $branch },
+                expectedHeadOid: $head,
+                message: { headline: "build(deps): rebuild vendor/ from package-lock.json" },
+                fileChanges: { additions: $additions[0], deletions: $deletions[0] }
+              } }
+            }' > commit.json
+          commit=$(gh api graphql --input commit.json --jq .data.createCommitOnBranch.commit.oid)
+          echo "Committed $commit to $BRANCH" >> "$GITHUB_STEP_SUMMARY"
+      - name: Run CI on the new head commit
+        # Pushes made with GITHUB_TOKEN trigger no workflow; a dispatch does.
+        run: gh workflow run ci.yml --repo "$REPO" --ref "$BRANCH"

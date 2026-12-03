@@ -1,14 +1,18 @@
 version: 2
 updates:
   # Root: the vendored runtime dependencies (pqbox, trystero, qrcode-generator)
-  # and esbuild. A bump also needs `scripts/vendor.sh`: CI fails until vendor/
-  # matches the lockfile.
+  # and esbuild. .github/workflows/dependabot-vendor.yml rebuilds vendor/ on
+  # these PRs and commits it. One grouped PR: every bump rewrites
+  # vendor/LICENSES.md, so separate PRs would conflict with each other.
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: daily
     cooldown:
       default-days: 3
+    groups:
+      vendored:
+        patterns: ["*"]
   # Manual browser checks (Playwright).
   - package-ecosystem: npm
     directory: /scripts/e2e

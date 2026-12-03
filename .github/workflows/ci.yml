@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Dispatched by dependabot-vendor.yml after it commits a rebuilt vendor/ to a
+  # Dependabot branch: pushes made with GITHUB_TOKEN trigger no workflow.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,19 +15,26 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: node --test
 
   # vendor/ is committed and served as-is: it must be exactly what
-  # scripts/vendor.sh builds from package-lock.json.
+  # scripts/vendor.sh builds from package-lock.json. On Dependabot PRs,
+  # dependabot-vendor.yml rebuilds, checks and commits it instead, then
+  # dispatches this workflow on the new head commit, where this job runs.
   vendor:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: scripts/vendor.sh
@@ -32,6 +42,6 @@ jobs:
         run: |
           git add -A vendor
           git diff --cached --exit-code --stat vendor || {
-            echo "::error::vendor/ is out of date: run scripts/vendor.sh, commit vendor/, and update import paths if a file name changed."
+            echo "::error::vendor/ is out of date: run scripts/vendor.sh and commit vendor/."
             exit 1
           }

@@ -1,4 +1,4 @@
-// Presenter identity, on pqbox (vendor/pqbox-*.js, suite pqbox-max). The
+// Presenter identity, on pqbox (vendor/pqbox.js, suite pqbox-max). The
 // presenter's browser holds a composite signing key pair, ML-DSA-87 + ECDSA
 // P-384: a signature verifies only if both halves do, so forging one means
 // breaking both. The room ID is the first 32 hex chars (128 bits) of
@@ -9,7 +9,7 @@
 // The key pair lives in IndexedDB (room/db.js) as pqbox bytes. Unlike a
 // WebCrypto CryptoKey it cannot be marked non-extractable, so any script on
 // the maxgfr.github.io origin could read it there (see README, Privacy).
-import { signKeygen, sign as pqSign, verify as pqVerify, sha3_256 } from '../vendor/pqbox-1.0.0.js'
+import { signKeygen, sign as pqSign, verify as pqVerify, sha3_256 } from '../vendor/pqbox.js'
 import { hex, fromHex } from '../core/ids.js'
 import { idbStore } from './db.js'
 

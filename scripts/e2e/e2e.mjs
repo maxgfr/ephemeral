@@ -133,7 +133,7 @@ const badge = p => widget(p, () => {
     const t0 = Date.now()
     while ((m.peers.size < 2 || !captured) && Date.now() - t0 < 30_000) await new Promise(r => setTimeout(r, 200))
     // The attacker has pqbox too: a valid pqbox-max key, just not the room's.
-    const pq = await import(`${base}/vendor/pqbox-1.0.0.js`)
+    const pq = await import(`${base}/vendor/pqbox.js`)
     const hexOf = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')
     const kp = pq.signKeygen('pqbox-max')
     const payload = JSON.stringify({ peerId: m.selfId, t: Date.now() })

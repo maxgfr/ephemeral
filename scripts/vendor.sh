@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Rebuild vendor/*.js from the versions locked in package-lock.json. The site
 # never runs npm; this script is only for maintainers bumping a dependency.
-# Output is committed, and CI checks that it matches the lockfile.
+# Output is committed, and CI checks that it matches the lockfile. File names
+# carry no version (the banner and LICENSES.md do), so imports never change.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,11 +31,11 @@ bundle() { # entry, banner, output
 }
 
 rm -f "$root"/vendor/*.js
-bundle trystero-entry.js "trystero@$TRYSTERO (with @trystero-p2p/core, @trystero-p2p/nostr, @noble/secp256k1)" "trystero-$TRYSTERO.js"
-bundle qrcode-entry.js "qrcode-generator@$QRCODE" "qrcode-generator-$QRCODE.js"
+bundle trystero-entry.js "trystero@$TRYSTERO (with @trystero-p2p/core, @trystero-p2p/nostr, @noble/secp256k1)" trystero.js
+bundle qrcode-entry.js "qrcode-generator@$QRCODE" qrcode-generator.js
 # pqbox embeds its WebAssembly as base64 and instantiates it synchronously on
 # import: the bundle is one plain ES module, with no .wasm file to fetch.
-bundle pqbox-entry.js "pqbox@$PQBOX (WebAssembly embedded)" "pqbox-$PQBOX.js"
+bundle pqbox-entry.js "pqbox@$PQBOX (WebAssembly embedded)" pqbox.js
 
 {
   echo '# Third-party licenses'

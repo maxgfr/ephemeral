@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { signKeygen, sign } from '../vendor/pqbox-1.0.0.js'
+import { signKeygen, sign } from '../vendor/pqbox.js'
 import { hex } from '../core/ids.js'
 import { createHost, loadHost, makeVerifier, verifyHello, roomIdOf } from '../room/identity.js'
 import { fullStore, memoryStore } from './helpers.js'

@@ -1,7 +1,7 @@
 // Presenter screen. Built for a projector: very high contrast, large type,
 // nothing important in small print. The presenter's browser aggregates every
 // vote and question, signs a snapshot and broadcasts it.
-import qrcode from '../vendor/qrcode-generator-2.0.4.js'
+import qrcode from '../vendor/qrcode-generator.js'
 import { openRoom } from '../core/mesh.js'
 import { floatEmoji } from '../core/float.js'
 import { createFog, spotFor } from '../core/fog.js'
