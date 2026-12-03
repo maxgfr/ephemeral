@@ -1,61 +1,47 @@
-// Presenter identity. The presenter's browser holds an ECDSA P-256 key pair;
-// the room ID is the first 20 hex chars of SHA-256(public key). The audience
-// checks that the announced key hashes to the room ID in the URL, then checks
-// every signature. Nobody without the private key can speak for the room.
+// Presenter identity, on pqbox (vendor/pqbox-*.js, suite pqbox-max). The
+// presenter's browser holds a composite signing key pair, ML-DSA-87 + ECDSA
+// P-384: a signature verifies only if both halves do, so forging one means
+// breaking both. The room ID is the first 32 hex chars (128 bits) of
+// SHA3-256(public key). The audience checks that the announced key hashes to
+// the room ID in the URL, then checks every signature. Nobody without the
+// private key can speak for the room.
 //
-// The private key is non-extractable and lives in IndexedDB (room/db.js).
-// Earlier versions kept it as a JWK, in clear, in localStorage, where any
-// script on the shared maxgfr.github.io origin could read it: loadHost moves
-// such a key over and erases the clear copy once the new one is stored.
+// The key pair lives in IndexedDB (room/db.js) as pqbox bytes. Unlike a
+// WebCrypto CryptoKey it cannot be marked non-extractable, so any script on
+// the maxgfr.github.io origin could read it there (see README, Privacy).
+import { signKeygen, sign as pqSign, verify as pqVerify, sha3_256 } from '../vendor/pqbox-1.0.0.js'
 import { hex, fromHex } from '../core/ids.js'
 import { idbStore } from './db.js'
 
-const ALGO = { name: 'ECDSA', namedCurve: 'P-256' }
-const SIGN = { name: 'ECDSA', hash: 'SHA-256' }
+export const SUITE = 'pqbox-max'
+export const ROOM_ID_LENGTH = 32 // hex chars
+// pqbox-max sizes, PQB header included: anything longer is not ours.
+export const PUB_HEX_LENGTH = 2 * 2695
+export const SIG_HEX_LENGTH = 2 * 4729
+
 const enc = new TextEncoder()
 const keyName = roomId => `ephemeral-host-${roomId}`
 
-const roomIdOf = async pubRaw => hex(await crypto.subtle.digest('SHA-256', pubRaw)).slice(0, 20)
+export const roomIdOf = pubRaw => hex(sha3_256(pubRaw)).slice(0, ROOM_ID_LENGTH)
 
 // Rejects when the key cannot be stored: without it a reload loses the room.
 export async function createHost(keys = idbStore('keys')) {
-  const kp = await crypto.subtle.generateKey(ALGO, false, ['sign', 'verify'])
-  const pubRaw = await crypto.subtle.exportKey('raw', kp.publicKey)
-  const roomId = await roomIdOf(pubRaw)
-  await keys.set(keyName(roomId), { privateKey: kp.privateKey, pub: hex(pubRaw) })
+  const { publicKey, secretKey } = signKeygen(SUITE)
+  const roomId = roomIdOf(publicKey)
+  await keys.set(keyName(roomId), { secretKey, pub: hex(publicKey) })
   return roomId
 }
 
-// A key from localStorage, imported as non-extractable. The clear copy is
-// erased only once the new one is stored: losing both would lose the room.
-async function migrateHost(roomId, keys, legacy) {
-  let old
-  try {
-    old = JSON.parse(legacy?.getItem(keyName(roomId)) ?? 'null')
-  } catch {
-    return null
-  }
-  if (!old?.privJwk || typeof old.pub !== 'string') return null
-  const privateKey = await crypto.subtle.importKey('jwk', old.privJwk, ALGO, false, ['sign'])
-  const saved = { privateKey, pub: old.pub }
-  try {
-    await keys.set(keyName(roomId), saved)
-    legacy.removeItem(keyName(roomId))
-  } catch {}
-  return saved
-}
-
-export async function loadHost(roomId, keys = idbStore('keys'), legacy = globalThis.localStorage) {
-  const saved = (await keys.get(keyName(roomId)).catch(() => undefined)) ?? (await migrateHost(roomId, keys, legacy))
-  if (!(saved?.privateKey instanceof CryptoKey) || typeof saved.pub !== 'string') return null
-  const key = saved.privateKey
+export async function loadHost(roomId, keys = idbStore('keys')) {
+  const saved = await keys.get(keyName(roomId)).catch(() => undefined)
+  if (!(saved?.secretKey instanceof Uint8Array) || typeof saved.pub !== 'string') return null
+  const { secretKey } = saved
 
   // Sign the JSON string itself and ship it as-is: no key-order ambiguity
   // when the other side verifies.
   async function sign(obj) {
     const payload = JSON.stringify(obj)
-    const sig = await crypto.subtle.sign(SIGN, key, enc.encode(payload))
-    return { payload, sig: hex(sig) }
+    return { payload, sig: hex(pqSign(secretKey, enc.encode(payload))) }
   }
 
   return {
@@ -69,19 +55,20 @@ export async function loadHost(roomId, keys = idbStore('keys'), legacy = globalT
 }
 
 export async function makeVerifier(roomId, pubHex) {
-  let pubRaw, key
+  let pubRaw
   try {
+    if (typeof pubHex !== 'string' || pubHex.length !== PUB_HEX_LENGTH) return null
     pubRaw = fromHex(pubHex)
-    if ((await roomIdOf(pubRaw)) !== roomId) return null // not this room's host
-    key = await crypto.subtle.importKey('raw', pubRaw, ALGO, false, ['verify'])
+    if (roomIdOf(pubRaw) !== roomId) return null // not this room's host
   } catch {
     return null
   }
+  // pqbox reads pqbox-max objects only: a key or signature of another suite,
+  // or a malformed one, throws and counts as a failure.
   return async ({ payload, sig } = {}) => {
     try {
-      if (typeof payload !== 'string') return null
-      const ok = await crypto.subtle.verify(SIGN, key, fromHex(sig), enc.encode(payload))
-      return ok ? JSON.parse(payload) : null
+      if (typeof payload !== 'string' || typeof sig !== 'string' || sig.length !== SIG_HEX_LENGTH) return null
+      return pqVerify(pubRaw, enc.encode(payload), fromHex(sig)) ? JSON.parse(payload) : null
     } catch {
       return null
     }
@@ -89,9 +76,17 @@ export async function makeVerifier(roomId, pubHex) {
 }
 
 // Returns a verifier for this room's states when `msg` is a valid hello from
-// `senderPeerId`, otherwise null.
+// `senderPeerId`, otherwise null. The cheap checks (key hashes to the room,
+// payload names the sender) run before the signature is verified.
 export async function verifyHello(roomId, msg, senderPeerId) {
-  if (!msg || typeof msg.pub !== 'string') return null
+  if (!msg || typeof msg.pub !== 'string' || typeof msg.payload !== 'string') return null
+  let claimed
+  try {
+    claimed = JSON.parse(msg.payload)?.peerId
+  } catch {
+    return null
+  }
+  if (claimed !== senderPeerId) return null
   const verify = await makeVerifier(roomId, msg.pub)
   if (!verify) return null
   const body = await verify(msg)

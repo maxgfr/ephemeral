@@ -79,9 +79,17 @@ const badge = p => widget(p, () => {
 {
   const host = await page({ acceptDownloads: true })
   await host.goto(`${BASE}/room/#new`)
-  await host.waitForFunction(() => /^#[0-9a-f]{20}$/.test(location.hash) && document.querySelector('.stage'))
+  await host.waitForFunction(() => /^#[0-9a-f]{32}$/.test(location.hash) && document.querySelector('.stage'))
   const url = host.url()
   const roomId = new URL(url).hash.slice(1)
+  const key = await host.evaluate(id => new Promise(resolve => {
+    const req = indexedDB.open('ephemeral')
+    req.onsuccess = () => {
+      const get = req.result.transaction('keys').objectStore('keys').get(`ephemeral-host-${id}`)
+      get.onsuccess = () => resolve({ pub: get.result?.pub?.slice(0, 12), secret: get.result?.secretKey instanceof Uint8Array })
+    }
+  }), roomId)
+  check('the presenter key is a pqbox-max key in IndexedDB', key.pub === '505142021102' && key.secret, JSON.stringify(key))
 
   const audCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   const aud = await audCtx.newPage()
@@ -124,13 +132,15 @@ const badge = p => widget(p, () => {
     state.on(d => (captured ??= d))
     const t0 = Date.now()
     while ((m.peers.size < 2 || !captured) && Date.now() - t0 < 30_000) await new Promise(r => setTimeout(r, 200))
+    // The attacker has pqbox too: a valid pqbox-max key, just not the room's.
+    const pq = await import(`${base}/vendor/pqbox-1.0.0.js`)
     const hexOf = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')
-    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign'])
+    const kp = pq.signKeygen('pqbox-max')
     const payload = JSON.stringify({ peerId: m.selfId, t: Date.now() })
     m.action('hello').send({
-      pub: hexOf(await crypto.subtle.exportKey('raw', kp.publicKey)),
+      pub: hexOf(kp.publicKey),
       payload,
-      sig: hexOf(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, kp.privateKey, new TextEncoder().encode(payload))),
+      sig: hexOf(pq.sign(kp.secretKey, new TextEncoder().encode(payload))),
     })
     const forged = JSON.stringify({ seq: 9999, poll: null, tally: [], questions: [{ id: 'q9', text: 'FORGED', votes: 99, answered: false }] })
     state.send({ payload: forged, sig: captured?.sig ?? 'ab' })

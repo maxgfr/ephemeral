@@ -9,7 +9,7 @@ export const memoryStorage = () => {
 }
 
 // In-memory stand-in for an IndexedDB store (room/db.js). Values are kept as
-// they are, CryptoKeys included, like structured clone would.
+// they are, Uint8Arrays included, like structured clone would.
 export const memoryStore = () => {
   const m = new Map()
   return {

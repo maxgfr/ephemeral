@@ -2,9 +2,8 @@
 // from one origin, so storage is shared with unrelated apps: the database
 // carries the app's name, and it holds what does not belong in localStorage.
 //
-//   keys   the presenter's private keys, as non-extractable CryptoKeys:
-//          structured clone stores them without their bytes ever reaching
-//          JavaScript, so a script on the origin cannot read them out
+//   keys   the presenter's pqbox signing keys (room/identity.js), as bytes:
+//          kept out of localStorage, but readable by any script on the origin
 //   rooms  each room's polls and questions (tens of KB at the caps)
 const DB_NAME = 'ephemeral'
 const STORES = ['keys', 'rooms']

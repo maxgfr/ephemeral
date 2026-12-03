@@ -5,6 +5,9 @@ export const MAX_TEXT = 200
 export const MAX_OPTION = 80
 export const MAX_QUESTIONS = 200
 const MAX_PAYLOAD = 64_000
+// A pqbox-max signature is 4,729 bytes, so 9,458 hex chars (room/identity.js
+// checks the exact length).
+const MAX_SIG = 10_000
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isId = v => typeof v === 'string' && /^[a-z0-9]{1,32}$/i.test(v)
@@ -39,7 +42,7 @@ export function validUpvote(d) {
 
 export function validSigned(d) {
   if (!isObj(d) || typeof d.payload !== 'string' || d.payload.length > MAX_PAYLOAD) return null
-  if (typeof d.sig !== 'string' || d.sig.length > 256 || !/^[0-9a-f]+$/.test(d.sig)) return null
+  if (typeof d.sig !== 'string' || d.sig.length > MAX_SIG || !/^[0-9a-f]+$/.test(d.sig)) return null
   return d
 }
 

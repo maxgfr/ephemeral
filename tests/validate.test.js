@@ -29,8 +29,9 @@ test('validUpvote wants a question id', () => {
 })
 
 test('validSigned checks types and sizes before any crypto runs', () => {
-  assert.ok(validSigned({ payload: '{}', sig: 'ab'.repeat(64) }))
+  assert.ok(validSigned({ payload: '{}', sig: 'ab'.repeat(4729) }))
   assert.equal(validSigned({ payload: '{}', sig: 'nothex' }), null)
+  assert.equal(validSigned({ payload: '{}', sig: 'ab'.repeat(5001) }), null)
   assert.equal(validSigned({ payload: 'x'.repeat(70_000), sig: 'ab' }), null)
   assert.equal(validSigned({ payload: {}, sig: 'ab' }), null)
 })

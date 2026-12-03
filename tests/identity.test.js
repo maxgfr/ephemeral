@@ -1,121 +1,133 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHost, loadHost, makeVerifier, verifyHello } from '../room/identity.js'
-import { fullStore, memoryStorage, memoryStore } from './helpers.js'
+import { signKeygen, sign } from '../vendor/pqbox-1.0.0.js'
+import { hex } from '../core/ids.js'
+import { createHost, loadHost, makeVerifier, verifyHello, roomIdOf } from '../room/identity.js'
+import { fullStore, memoryStore } from './helpers.js'
 
-test('createHost derives a 20-hex roomId and loadHost restores the key', async () => {
-  const storage = memoryStore()
-  const roomId = await createHost(storage)
-  assert.match(roomId, /^[0-9a-f]{20}$/)
-  const host = await loadHost(roomId, storage)
+const enc = new TextEncoder()
+// "PQB", format version 2, object type, suite 0x02 (pqbox-max)
+const PUB_HEADER = '5051420211' + '02'
+const SIG_HEADER = '5051420213' + '02'
+
+async function newHost() {
+  const keys = memoryStore()
+  const roomId = await createHost(keys)
+  return { keys, roomId, host: await loadHost(roomId, keys) }
+}
+
+test('createHost derives a 32-hex roomId and loadHost restores the key', async () => {
+  const { keys, roomId, host } = await newHost()
+  assert.match(roomId, /^[0-9a-f]{32}$/)
   assert.ok(host)
-  assert.match(host.pub, /^04[0-9a-f]{128}$/)
-  assert.equal(await loadHost('0'.repeat(20), storage), null)
+  assert.ok(host.pub.startsWith(PUB_HEADER), 'a pqbox-max signing public key')
+  assert.equal(host.pub.length, 2 * 2695)
+  assert.equal(await loadHost('0'.repeat(32), keys), null)
+})
+
+test('the room ID is SHA3-256 of the public key, truncated to 128 bits', async () => {
+  const { roomId, host } = await newHost()
+  const pub = Buffer.from(host.pub, 'hex')
+  assert.equal(roomIdOf(pub), roomId)
+  assert.equal(roomIdOf(new Uint8Array(0)), 'a7ffc6f8bf1ed76651c14756a061d662')
+})
+
+test('the stored key pair is pqbox bytes, nothing else', async () => {
+  const { keys, roomId, host } = await newHost()
+  const saved = keys.map.get(`ephemeral-host-${roomId}`)
+  assert.deepEqual(Object.keys(saved).sort(), ['pub', 'secretKey'])
+  assert.ok(saved.secretKey instanceof Uint8Array)
+  assert.equal(saved.pub, host.pub)
+})
+
+test('a key stored in another shape is not loaded', async () => {
+  const keys = memoryStore()
+  keys.map.set('ephemeral-host-' + 'a'.repeat(32), { privateKey: {}, pub: 'ab' })
+  assert.equal(await loadHost('a'.repeat(32), keys), null)
 })
 
 test('a signed payload round-trips through the verifier', async () => {
-  const storage = memoryStore()
-  const roomId = await createHost(storage)
-  const host = await loadHost(roomId, storage)
+  const { roomId, host } = await newHost()
   const verify = await makeVerifier(roomId, host.pub)
   const signed = await host.sign({ seq: 3, poll: null })
+  assert.ok(signed.sig.startsWith(SIG_HEADER), 'a pqbox-max composite signature')
+  assert.equal(signed.sig.length, 2 * 4729)
   assert.deepEqual(await verify(signed), { seq: 3, poll: null })
 })
 
 test('makeVerifier refuses a key that does not hash to the roomId', async () => {
-  const storage = memoryStore()
-  const roomA = await createHost(storage)
-  const roomB = await createHost(storage)
-  const hostB = await loadHost(roomB, storage)
-  assert.equal(await makeVerifier(roomA, hostB.pub), null)
-  assert.equal(await makeVerifier(roomA, 'not hex'), null)
+  const a = await newHost()
+  const b = await newHost()
+  assert.equal(await makeVerifier(a.roomId, b.host.pub), null)
+  assert.equal(await makeVerifier(a.roomId, 'not hex'), null)
+  assert.equal(await makeVerifier(a.roomId, a.host.pub.slice(0, -2)), null)
+  assert.equal(await makeVerifier(a.roomId, 42), null)
 })
 
 test('a tampered payload or signature fails verification', async () => {
-  const storage = memoryStore()
-  const roomId = await createHost(storage)
-  const host = await loadHost(roomId, storage)
+  const { roomId, host } = await newHost()
   const verify = await makeVerifier(roomId, host.pub)
   const signed = await host.sign({ seq: 1, tally: [1, 2] })
   assert.equal(await verify({ ...signed, payload: signed.payload.replace('[1,2]', '[9,2]') }), null)
-  const flipped = (signed.sig[0] === 'a' ? 'b' : 'a') + signed.sig.slice(1)
-  assert.equal(await verify({ ...signed, sig: flipped }), null)
+  // A flip in the ML-DSA-87 half, then in the ECDSA P-384 half (at the end):
+  // either alone is enough to fail.
+  const flip = (s, i) => s.slice(0, i) + (s[i] === 'a' ? 'b' : 'a') + s.slice(i + 1)
+  assert.equal(await verify({ ...signed, sig: flip(signed.sig, 40) }), null)
+  assert.equal(await verify({ ...signed, sig: flip(signed.sig, signed.sig.length - 3) }), null)
+  assert.equal(await verify({ ...signed, sig: signed.sig.slice(0, -2) }), null)
   assert.equal(await verify({ payload: signed.payload, sig: 'zz' }), null)
+  assert.equal(await verify({ payload: signed.payload }), null)
+  assert.equal(await verify(), null)
 })
 
 test('a state signed by another room key is rejected', async () => {
-  const storage = memoryStore()
-  const roomId = await createHost(storage)
-  const host = await loadHost(roomId, storage)
-  const other = await loadHost(await createHost(storage), storage)
+  const { roomId, host } = await newHost()
+  const other = await newHost()
   const verify = await makeVerifier(roomId, host.pub)
-  assert.equal(await verify(await other.sign({ seq: 99 })), null)
+  assert.equal(await verify(await other.host.sign({ seq: 99 })), null)
+})
+
+test('a key of another suite is refused, even when it hashes to the room ID', async () => {
+  const payload = JSON.stringify({ seq: 1 })
+  const xwing = signKeygen('xwing')
+  const roomId = roomIdOf(xwing.publicKey)
+  const sig = hex(sign(xwing.secretKey, enc.encode(payload), { allowSuites: ['xwing'] }))
+  // Not a pqbox-max key: refused on size before any parsing.
+  assert.equal(await makeVerifier(roomId, hex(xwing.publicKey)), null)
+  assert.equal(await verifyHello(roomId, { pub: hex(xwing.publicKey), payload, sig }, 'p1'), null)
+})
+
+test('a classical ECDSA P-256 key is refused, even when it hashes to the room ID', async () => {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+  const pubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey))
+  const roomId = roomIdOf(pubRaw)
+  const payload = JSON.stringify({ peerId: 'p1', t: Date.now() })
+  const sig = hex(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, kp.privateKey, enc.encode(payload)))
+  assert.equal(await makeVerifier(roomId, hex(pubRaw)), null)
+  assert.equal(await verifyHello(roomId, { pub: hex(pubRaw), payload, sig }, 'p1'), null)
 })
 
 test('hello is bound to the sender peerId', async () => {
-  const storage = memoryStore()
-  const roomId = await createHost(storage)
-  const host = await loadHost(roomId, storage)
+  const { roomId, host } = await newHost()
   const hello = await host.hello('peer-host')
   assert.ok(await verifyHello(roomId, hello, 'peer-host'))
   // Someone relaying the host's hello from their own connection
   assert.equal(await verifyHello(roomId, hello, 'peer-mallory'), null)
+  // ... or rewriting the peerId in it
+  const rewritten = { ...hello, payload: hello.payload.replace('peer-host', 'peer-mallory') }
+  assert.equal(await verifyHello(roomId, rewritten, 'peer-mallory'), null)
   // Wrong room
-  assert.equal(await verifyHello('f'.repeat(20), hello, 'peer-host'), null)
+  assert.equal(await verifyHello('f'.repeat(32), hello, 'peer-host'), null)
   // Garbage
   assert.equal(await verifyHello(roomId, { pub: 1 }, 'peer-host'), null)
+  assert.equal(await verifyHello(roomId, { ...hello, payload: '{' }, 'peer-host'), null)
   assert.equal(await verifyHello(roomId, null, 'peer-host'), null)
 })
 
 test('verifyHello returns a verifier usable for later states', async () => {
-  const storage = memoryStore()
-  const roomId = await createHost(storage)
-  const host = await loadHost(roomId, storage)
+  const { roomId, host } = await newHost()
   const verify = await verifyHello(roomId, await host.hello('p1'), 'p1')
   assert.deepEqual(await verify(await host.sign({ seq: 7 })), { seq: 7 })
-})
-
-test('the private key is stored non-extractable, never in localStorage', async () => {
-  const keys = memoryStore()
-  const legacy = memoryStorage()
-  const roomId = await createHost(keys)
-  const saved = keys.map.get(`ephemeral-host-${roomId}`)
-  assert.ok(saved.privateKey instanceof CryptoKey)
-  assert.equal(saved.privateKey.extractable, false)
-  assert.ok(await loadHost(roomId, keys, legacy))
-  assert.equal(legacy.getItem(`ephemeral-host-${roomId}`), null)
-})
-
-// What earlier versions wrote: the private key as a JWK, in clear.
-async function legacyHost(legacy) {
-  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
-  const pubRaw = await crypto.subtle.exportKey('raw', kp.publicKey)
-  const roomId = Buffer.from(await crypto.subtle.digest('SHA-256', pubRaw)).toString('hex').slice(0, 20)
-  const privJwk = await crypto.subtle.exportKey('jwk', kp.privateKey)
-  legacy.setItem(`ephemeral-host-${roomId}`, JSON.stringify({ privJwk, pub: Buffer.from(pubRaw).toString('hex') }))
-  return roomId
-}
-
-test('a key left in localStorage by an earlier version is moved, then erased', async () => {
-  const keys = memoryStore()
-  const legacy = memoryStorage()
-  const roomId = await legacyHost(legacy)
-  const host = await loadHost(roomId, keys, legacy)
-  assert.ok(host)
-  assert.equal(legacy.getItem(`ephemeral-host-${roomId}`), null)
-  assert.equal(keys.map.get(`ephemeral-host-${roomId}`).privateKey.extractable, false)
-  // Still the same room: its states verify against the room ID.
-  const verify = await makeVerifier(roomId, host.pub)
-  assert.deepEqual(await verify(await host.sign({ seq: 1 })), { seq: 1 })
-  // And the next load finds it in the new place.
-  assert.ok(await loadHost(roomId, keys, memoryStorage()))
-})
-
-test('the clear copy stays when the new store refuses it, so the room is not lost', async () => {
-  const legacy = memoryStorage()
-  const roomId = await legacyHost(legacy)
-  assert.ok(await loadHost(roomId, fullStore(), legacy))
-  assert.notEqual(legacy.getItem(`ephemeral-host-${roomId}`), null)
 })
 
 test('createHost rejects when the key cannot be stored', async () => {
