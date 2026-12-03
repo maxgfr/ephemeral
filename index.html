@@ -102,7 +102,7 @@
         <text class="mech-label mech-label-soft" x="200" y="112" text-anchor="middle">introductions only</text>
       </svg>
       <figcaption>
-        Public Nostr relays only introduce browsers to each other, through <a href="https://github.com/dmotz/trystero">Trystero</a>. After that, every reaction, vote and question goes browser to browser. In a room, the presenter's browser holds a key pair: the room address is a hash of the public key and every poll and result is signed, so nobody else can speak for the room.
+        Public Nostr relays only introduce browsers to each other, through <a href="https://github.com/dmotz/trystero">Trystero</a>. After that, every reaction, vote and question goes browser to browser. In a room, the presenter's browser holds a post-quantum key pair (ML-DSA-87 with ECDSA P-384, through <a href="https://github.com/maxgfr/pqbox">pqbox</a>): the room address is a hash of the public key and every poll and result is signed, so nobody else can speak for the room.
       </figcaption>
     </figure>
   </section>

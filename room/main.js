@@ -3,10 +3,9 @@
 // else is audience.
 import { h } from './dom.js'
 import { icons } from './icons.js'
-import { createHost, loadHost } from './identity.js'
 
 const app = document.getElementById('app')
-const ROOM_ID = /^[0-9a-f]{20}$/
+const ROOM_ID = /^[0-9a-f]{32}$/
 
 addEventListener('hashchange', () => location.reload())
 
@@ -39,13 +38,18 @@ const createButton = label =>
 async function route() {
   const hash = location.hash.slice(1)
 
+  // Trystero needs crypto.subtle and WebRTC, both secure-context only.
   if (!globalThis.crypto?.subtle || !globalThis.RTCPeerConnection) {
     return screen('This page needs a secure connection.', [
       'Rooms use your browser’s cryptography and WebRTC, which only work over HTTPS (or on localhost). Open the HTTPS address of this page instead.',
     ])
   }
 
+  // pqbox (about 650 KB with its WebAssembly) loads only once a room needs it.
+  const identity = () => import('./identity.js')
+
   if (hash === 'new') {
+    const { createHost } = await identity()
     let roomId
     try {
       roomId = await createHost()
@@ -68,10 +72,11 @@ async function route() {
 
   if (!ROOM_ID.test(hash)) {
     return screen('This room link looks broken.', [
-      'Room links end with a 20-character code. Check that the whole link was copied, or start a new room.',
+      'Room links end with a 32-character code. Check that the whole link was copied, or start a new room.',
     ], [createButton('Create a room')])
   }
 
+  const { loadHost } = await identity()
   const host = await loadHost(hash).catch(() => null)
   if (host) {
     const { startHost } = await import('./host.js')

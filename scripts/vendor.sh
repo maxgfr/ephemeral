@@ -1,43 +1,49 @@
 #!/usr/bin/env bash
-# Rebuild vendor/*.js from pinned npm versions. The site never runs npm; this
-# script is only for maintainers bumping a dependency. Output is committed.
+# Rebuild vendor/*.js from the versions locked in package-lock.json. The site
+# never runs npm; this script is only for maintainers bumping a dependency.
+# Output is committed, and CI checks that it matches the lockfile.
 set -euo pipefail
-
-TRYSTERO=0.25.4
-QRCODE=2.0.4
-ESBUILD=0.28.2
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-cd "$tmp"
-npm init -y >/dev/null
-npm install --no-audit --no-fund --save-exact "trystero@$TRYSTERO" "qrcode-generator@$QRCODE" "esbuild@$ESBUILD" >/dev/null
+cd "$root"
+npm ci --no-audit --no-fund >/dev/null
 
-echo "export { joinRoom, selfId } from 'trystero'" > trystero-entry.js
-echo "export { default } from 'qrcode-generator'" > qrcode-entry.js
+version() { node -p "require('./node_modules/$1/package.json').version"; }
+TRYSTERO="$(version trystero)"
+QRCODE="$(version qrcode-generator)"
+PQBOX="$(version pqbox)"
+
+echo "export { joinRoom, selfId } from 'trystero'" > "$tmp/trystero-entry.js"
+echo "export { default } from 'qrcode-generator'" > "$tmp/qrcode-entry.js"
+echo "export * from 'pqbox'" > "$tmp/pqbox-entry.js"
 
 banner() {
   printf '/* %s, bundled by scripts/vendor.sh. MIT licensed; see vendor/LICENSES.md. */' "$1"
 }
 
-npx esbuild trystero-entry.js --bundle --format=esm --minify --legal-comments=none \
-  --banner:js="$(banner "trystero@$TRYSTERO (with @trystero-p2p/core, @trystero-p2p/nostr, @noble/secp256k1)")" \
-  --outfile="$root/vendor/trystero-$TRYSTERO.js"
-npx esbuild qrcode-entry.js --bundle --format=esm --minify --legal-comments=none \
-  --banner:js="$(banner "qrcode-generator@$QRCODE")" \
-  --outfile="$root/vendor/qrcode-generator-$QRCODE.js"
+bundle() { # entry, banner, output
+  NODE_PATH="$root/node_modules" npx esbuild "$tmp/$1" --bundle --format=esm --minify --legal-comments=none \
+    --banner:js="$(banner "$2")" --outfile="$root/vendor/$3"
+}
+
+rm -f "$root"/vendor/*.js
+bundle trystero-entry.js "trystero@$TRYSTERO (with @trystero-p2p/core, @trystero-p2p/nostr, @noble/secp256k1)" "trystero-$TRYSTERO.js"
+bundle qrcode-entry.js "qrcode-generator@$QRCODE" "qrcode-generator-$QRCODE.js"
+# pqbox embeds its WebAssembly as base64 and instantiates it synchronously on
+# import: the bundle is one plain ES module, with no .wasm file to fetch.
+bundle pqbox-entry.js "pqbox@$PQBOX (WebAssembly embedded)" "pqbox-$PQBOX.js"
 
 {
   echo '# Third-party licenses'
   echo
   echo 'The files in this folder are bundled from these npm packages by `scripts/vendor.sh`.'
-  for pkg in trystero @trystero-p2p/core @trystero-p2p/nostr @noble/secp256k1 qrcode-generator; do
+  for pkg in trystero @trystero-p2p/core @trystero-p2p/nostr @noble/secp256k1 qrcode-generator pqbox; do
     dir="node_modules/$pkg"
-    version="$(node -p "require('./$dir/package.json').version")"
     echo
-    echo "## $pkg@$version"
+    echo "## $pkg@$(version "$pkg")"
     echo
     echo '```'
     if ls "$dir"/LICENSE* >/dev/null 2>&1; then cat "$dir"/LICENSE*; echo; else node -p "const p = require('./$dir/package.json'); 'License: ' + p.license + ' (no LICENSE file in the package)\nAuthor: ' + (p.author?.name ?? p.author) + '\nSource: ' + (p.repository?.url ?? p.homepage)"; fi

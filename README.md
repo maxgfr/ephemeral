@@ -13,7 +13,7 @@ For talks, classes and meetings.
 2. Put that screen on the projector. It shows a QR code, the link and the number of people in the room.
 3. The audience scans the code and lands on the same URL. Their phones show a reaction bar, the current poll and the questions.
 
-Everyone uses the same URL. The browser that holds the room's private key is the presenter; everyone else is audience. Reload the presenter tab and you get your role back, along with the polls and questions, which are saved in that browser's IndexedDB. The private key is stored there as a non-extractable `CryptoKey`: scripts on the page can sign with it, but none can read it out. If the browser refuses to store them (full or blocked storage), the presenter screen says a reload will lose the room.
+Everyone uses the same URL. The browser that holds the room's private key is the presenter; everyone else is audience. Reload the presenter tab and you get your role back, along with the polls and questions, which are saved in that browser's IndexedDB. The key pair is stored there as [pqbox](https://github.com/maxgfr/pqbox) bytes (see [Privacy](#privacy) for what that means on a shared origin). If the browser refuses to store them (full or blocked storage), the presenter screen says a reload will lose the room.
 
 On the presenter screen:
 
@@ -51,7 +51,7 @@ How it behaves on your page:
 
 - It works as a classic script or with `type="module"`, with or without `defer`. Including it twice is harmless.
 - Everything renders inside one `<ephemeral-widget>` element with a Shadow DOM: your CSS and its CSS never meet. No globals.
-- Each page gets its own room, derived from `SHA-256(host + pathname)`. The query string and hash are ignored, so `?utm_source=…` doesn't split readers, and relays never see the URL in clear.
+- Each page gets its own room, derived from `SHA-256(host + pathname)`. The query string and hash are ignored, so `?utm_source=…` doesn't split readers, and relays never see the URL in clear. This hash only names the room (anyone who knows a URL can compute it), so the widget computes it with the browser's WebCrypto and does not load pqbox.
 - If the scripts can't load (corporate network, blocker), nothing is shown.
 - Everything it runs comes from GitHub Pages (`Access-Control-Allow-Origin: *`), Trystero included: no third-party CDN, no fonts, no images. Its only other connections are to the Nostr relays and to the other readers.
 - On a busy page it stays light: past 30 readers, the extra browsers leave the mesh and just show "30+ readers here". Every browser sorts the same peer IDs, so they all agree on who steps out without talking about it.
@@ -63,16 +63,16 @@ Browsers talk to each other directly over WebRTC. To find each other the first t
 ```
 core/       shared by the room and the widget
   mesh.js       Trystero wrapper: presence, several listeners per event
-  ids.js        hex, SHA-256, random IDs
+  ids.js        hex, SHA-256 (widget room names), random IDs
   float.js      floating emoji (Web Animations, transform/opacity only, capped at 40)
   ratelimit.js  token bucket per peer, on send and on receive
   emoji.js      grapheme-aware emoji lists
   fog.js        the "wipe the glass" canvas
   tokens.css    design tokens
-room/       the room app (identity, storage, store, validation, export, presenter, audience)
+room/       the room app (identity on pqbox, storage, store, validation, export, presenter, audience)
 widget/     ephemeral.js, the embeddable script
 site/       landing page assets
-vendor/     Trystero and qrcode-generator, bundled and pinned (see scripts/vendor.sh)
+vendor/     Trystero, qrcode-generator and pqbox, bundled and pinned (see scripts/vendor.sh)
 scripts/    vendor.sh, and e2e/ for manual browser checks
 tests/      node --test
 ```
@@ -96,11 +96,14 @@ The widget uses `react` and `pos` (a scroll ratio in [0, 1], sent at most once a
 
 ### Why nobody can fake a poll
 
-The presenter's browser generates an ECDSA P-256 key pair. The room ID is the first 20 hex characters of `SHA-256(public key)`, so the URL itself commits to the key.
+The room's cryptography is [pqbox](https://github.com/maxgfr/pqbox), a post-quantum crypto toolkit, in its default suite `pqbox-max`. The presenter's browser generates a composite signing key pair, ML-DSA-87 (FIPS 204) + ECDSA P-384: a signature verifies only if both halves do, so forging one means breaking both, a quantum computer included. The room ID is the first 32 hex characters (128 bits) of `SHA3-256(public key)`, so the URL itself commits to the key.
 
 - `hello` is signed and bound to the presenter's peer ID. A phone accepts it only if the key hashes to the room ID in the URL, the signature verifies, and the signed peer ID is the sender's. That peer becomes the presenter.
 - `state` is accepted only from that peer, only with a valid signature, and only with a `seq` higher than the last one. A replayed or forged state is dropped.
 - When the presenter reloads, a fresh signed `hello` resets the sequence.
+- pqbox reads `pqbox-max` objects only: a key or signature of another suite, or a classical one, is refused.
+
+A public key is 2,695 bytes and a signature 4,729, so a `hello` is about 15 KB of hex and a `state` carries about 9.5 KB of signature on top of its payload; Trystero splits them into chunks. pqbox runs as WebAssembly, embedded in `vendor/pqbox-*.js` (about 650 KB, 260 KB gzipped) and initialized synchronously on import: no `.wasm` file is fetched, so it works from any static host. The room page loads it only when a room opens; the widget never does.
 
 The presenter is the only aggregator: one vote per participant (voter ID, or peer ID without one), re-broadcast at most every 300 ms.
 
@@ -118,15 +121,17 @@ These come with the approach. They are not bugs.
 - **Busy pages.** The widget caps its mesh at 30 readers, and the landing page's demo spreads visitors over 8 panes of at most 12 people each. A room has no cap: it is meant for a class or a meetup.
 - **Votes and reactions can be gamed.** Anyone can open the console and send reactions, or clear their storage, reconnect and vote again. The voter ID only stops accidental double votes, and rate limits slow abuse down; neither stops it. A vote that matters needs authentication, so a server.
 - **Phones in the background.** Mobile browsers, iOS Safari especially, drop connections when the screen locks. The audience screen shows "Reconnecting…" and Trystero renegotiates when the page comes back.
-- **Secure context.** WebRTC and `crypto.subtle` require HTTPS or `localhost`.
+- **Secure context.** WebRTC and `crypto.subtle` (which Trystero uses) require HTTPS or `localhost`.
 
 ## Privacy
 
 There is no server, no cookie and no analytics. Room state lives in the presenter's browser; a phone in a room keeps its own votes and a random voter ID in `localStorage`; the widget stores nothing. But peers exchange IP addresses, which is personal data under the GDPR: the room and the landing page say so, and if you put the widget on a professional site, tell your readers too. This is not legal advice; have it checked if it matters for you.
 
+The room's signing key sits in the presenter's IndexedDB as pqbox bytes. Unlike a WebCrypto key, it cannot be made non-extractable, and GitHub Pages serves every `maxgfr.github.io` project from one origin: a script from another project on that origin could read the key and speak for the room. Serving Ephemeral from its own domain removes that exposure.
+
 ## Development
 
-No build step and no dependencies to install.
+No build step and nothing to install to run or test the site.
 
 ```bash
 python3 -m http.server 8000   # then open http://localhost:8000/
@@ -146,7 +151,7 @@ BASE=https://maxgfr.github.io/ephemeral npm test
 npm run og                                 # regenerate site/og.png
 ```
 
-Third-party code is bundled into `vendor/` by `scripts/vendor.sh` from pinned npm versions; the build is reproducible, and the site itself never runs npm.
+Third-party code is bundled into `vendor/` by `scripts/vendor.sh` from the versions locked in `package-lock.json`; the build is reproducible, and the site itself never runs npm. `package.json` exists for that script and for Dependabot only. CI rebuilds `vendor/` and fails if it differs from what is committed, so after a dependency bump run `scripts/vendor.sh`, commit the result, and update the import paths if a version in a file name changed.
 
 ## Ideas
 
@@ -160,7 +165,7 @@ Not built yet:
 
 ## Credits
 
-[Trystero](https://github.com/dmotz/trystero) (MIT) for WebRTC and signaling, [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) for the QR code (both bundled in `vendor/`, licenses in `vendor/LICENSES.md`), and [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (SIL Open Font License, see `core/fonts/OFL.txt`).
+[Trystero](https://github.com/dmotz/trystero) (MIT) for WebRTC and signaling, [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) for the QR code, [pqbox](https://github.com/maxgfr/pqbox) (MIT) for post-quantum signatures and hashing (all bundled in `vendor/`, licenses in `vendor/LICENSES.md`), and [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (SIL Open Font License, see `core/fonts/OFL.txt`).
 
 ## License
 

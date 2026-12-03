@@ -17,3 +17,21 @@ jobs:
         with:
           node-version: 24
       - run: node --test
+
+  # vendor/ is committed and served as-is: it must be exactly what
+  # scripts/vendor.sh builds from package-lock.json.
+  vendor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: scripts/vendor.sh
+      - name: vendor/ matches package-lock.json
+        run: |
+          git add -A vendor
+          git diff --cached --exit-code --stat vendor || {
+            echo "::error::vendor/ is out of date: run scripts/vendor.sh, commit vendor/, and update import paths if a file name changed."
+            exit 1
+          }
