@@ -1,0 +1,24 @@
+version: 2
+updates:
+  # Root: the vendored runtime dependencies (pqbox, trystero, qrcode-generator)
+  # and esbuild. A bump also needs `scripts/vendor.sh`: CI fails until vendor/
+  # matches the lockfile.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 3
+  # Manual browser checks (Playwright).
+  - package-ecosystem: npm
+    directory: /scripts/e2e
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 3
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 3
