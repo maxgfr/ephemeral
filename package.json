@@ -8,7 +8,7 @@
     "vendor": "scripts/vendor.sh"
   },
   "dependencies": {
-    "pqbox": "^1.2.1",
+    "pqbox": "^1.4.0",
     "qrcode-generator": "2.0.4",
     "trystero": "0.25.4"
   },
