@@ -2,12 +2,13 @@
 // cached actions. Trystero 0.25 only allows one handler per event property,
 // so everything here fans out to Sets.
 import { joinRoom, selfId } from '../vendor/trystero.js'
+import { relayConfig } from './relays.js'
 
 export { selfId }
 
 // One appId for everything, rooms namespaced by prefix ("room-…", "widget-…").
-// Trystero 0.25 picks relays from the appId and shares one relay pool per
-// page, so a page joining two different appIds only meets peers of the first.
+// Trystero 0.25 shares one relay pool per page, so a page joining two
+// different appIds only meets peers of the first. Keep the wire appId.
 // The -v1 keeps future protocol versions apart.
 export const APP_ID = 'ephemeral-v1'
 
@@ -20,7 +21,7 @@ export function openRoom(roomId, options = {}) {
   const errorFns = new Set()
   const actions = new Map()
 
-  const room = joinRoom({ appId, ...options }, roomId, {
+  const room = joinRoom({ appId, relayConfig: relayConfig(), ...options }, roomId, {
     onJoinError: details => {
       console.warn('[ephemeral] join error', details)
       errorFns.forEach(f => f(details))
