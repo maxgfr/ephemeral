@@ -1,10 +1,11 @@
 {
   "name": "ephemeral-e2e",
   "private": true,
-  "description": "Manual browser checks. They use public Nostr relays, so they are not run in CI.",
+  "description": "Browser checks. CI runs presenter.mjs only: the others use public Nostr relays.",
   "type": "module",
   "scripts": {
     "test": "node e2e.mjs",
+    "presenter": "node presenter.mjs",
     "og": "node og.mjs"
   },
   "devDependencies": {
