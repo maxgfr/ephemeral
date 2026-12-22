@@ -80,6 +80,7 @@ async function page(patch) {
   }
   const p = await ctx.newPage()
   p.on('pageerror', e => check('no page error', false, e.message))
+  p.on('console', m => m.type() === 'error' && console.log(`  console: ${m.text()}`))
   p.on('console', m => /Content Security Policy/.test(m.text()) && check('no policy violation', false, m.text()))
   return p
 }
@@ -146,13 +147,16 @@ try {
   await mallory.evaluate(async ({ id, got }) => {
     const { openRoom } = await import('/core/mesh.js')
     const m = openRoom(`room-${id}`)
-    window.seen = { asked: 0, votes: [] }
+    window.seen = { peers: 0, asked: 0, votes: [] }
     for (const a of ['vote', 'ask', 'upvote']) m.action(a).on(d => window.seen.votes.push(d))
     const play = p => {
       m.action('hello').send(got.hello, p)
       m.action('state').send(got.state, p)
     }
-    m.onJoin(play)
+    m.onJoin(p => {
+      window.seen.peers++
+      play(p)
+    })
     m.action('ask-id').on((n, p) => {
       window.seen.asked++
       play(p)
@@ -160,10 +164,13 @@ try {
   }, { id: roomId, got })
   const victim = await page()
   await victim.goto(url)
-  await mallory.waitForFunction(() => window.seen.asked > 0, null, { timeout: 30_000 })
+  await mallory.waitForFunction(() => window.seen.peers > 0, null, { timeout: 30_000 })
   await victim.waitForTimeout(3000)
+  check('a phone asks them for proof', (await mallory.evaluate(() => window.seen.asked)) > 0)
   check('their replay of its greeting is refused', (await statusOf(victim)) !== 'live', await statusOf(victim))
   check('so is what it signed before', (await victim.$('.option')) === null)
+  await victim.click('.option >> nth=0', { timeout: 1000 }).catch(() => {}) // as anyone would, if fooled
+  await victim.waitForTimeout(1000)
   check('nothing is sent to them', (await mallory.evaluate(() => window.seen.votes.length)) === 0)
   await mallory.context().close()
   await victim.context().close()
@@ -171,7 +178,14 @@ try {
   /* ---------- A presenter page from before the challenge ---------- */
   const old = await page({
     path: '/room/host.js',
-    edit: src => src.replace("askAction.send(asked.get(id), id)", "helloAction.send({ pub: host.pub, ...(await host.sign({ peerId: mesh.selfId, t: Date.now() })) }, id)").replace('askAction.on(async', '(() => {})(async'),
+    // `void`: the line before has no semicolon, so a bare `(` would call its value.
+    edit: src => [
+      ['askAction.send(asked.get(id), id)', 'helloAction.send({ pub: host.pub, ...(await host.sign({ peerId: mesh.selfId, t: Date.now() })) }, id)'],
+      ['askAction.on(async', 'void (() => {})(async'],
+    ].reduce((s, [from, to]) => {
+      if (!s.includes(from)) throw new Error(`room/host.js changed: no "${from}"`)
+      return s.replace(from, to)
+    }, src),
   })
   await old.goto(`${BASE}/room/#new`)
   await old.waitForFunction(() => /^#[0-9a-f]{32}$/.test(location.hash) && document.querySelector('.stage'))
