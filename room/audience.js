@@ -8,9 +8,10 @@ import { isAllowed } from '../core/emoji.js'
 import { randomId } from '../core/ids.js'
 import { h, replaceKeepingFocus } from './dom.js'
 import { icons } from './icons.js'
-import { verifyHello } from './identity.js'
+import { isOldHello, verifyHello } from './identity.js'
+import { channelOf, provenChannel } from './channel.js'
 import { validSigned, validState, MAX_TEXT } from './validate.js'
-import { roomName, REACTIONS, HELLO_TIMEOUT_MS, LIMITS } from './protocol.js'
+import { roomName, REACTIONS, HELLO_TIMEOUT_MS, CHALLENGE_MS, LIMITS } from './protocol.js'
 
 const STATUS = {
   connecting: 'Joining the room…',
@@ -18,6 +19,7 @@ const STATUS = {
   away: 'The presenter disconnected. Waiting for them to come back…',
   missing: 'Presenter not found. The room only exists while the presenter’s screen is open. Still trying.',
   reconnecting: 'Reconnecting…',
+  outdated: 'The presenter’s page is out of date. Ask them to reload it: the room and its link stay the same.',
 }
 
 // Kept on this phone only: what I voted, asked and upvoted, plus a random
@@ -42,6 +44,8 @@ export function startAudience(app, roomId) {
   save()
 
   let hostPeerId = null
+  let hostKey = null // the certificate the presenter's connection was proven with
+  let session = null
   let verify = null
   let lastSeq = -1
   let state = null
@@ -91,7 +95,7 @@ export function startAudience(app, roomId) {
     statusBar.dataset.state = s
     statusText.textContent = STATUS[s]
     clearTimeout(rejoinTimer)
-    rejoin.hidden = s !== 'missing'
+    rejoin.hidden = s !== 'missing' && s !== 'outdated'
     if (s === 'away' || s === 'reconnecting') rejoinTimer = setTimeout(() => (rejoin.hidden = false), 10_000)
     renderCount()
     renderPoll()
@@ -109,15 +113,47 @@ export function startAudience(app, roomId) {
 
   const helloAction = mesh.action('hello')
   const stateAction = mesh.action('state')
+  const askAction = mesh.action('ask-id')
+
+  // Peer IDs are only announced: anyone could take the presenter's. So every
+  // peer gets a nonce, and only the presenter can sign it, with the
+  // certificates of this very connection.
+  const asked = new Map() // peerId -> nonce, good once
+  const ask = id => {
+    if (!asked.has(id)) asked.set(id, randomId(16))
+    askAction.send(asked.get(id), id)
+  }
+  mesh.onJoin(id => {
+    channelOf(mesh.connection(id)) // from here on, it cannot change
+    ask(id)
+  })
+  mesh.onLeave(id => asked.delete(id))
+  // A question can get lost: while nobody answered, ask again.
+  setInterval(() => {
+    if (!onHost()) for (const id of mesh.peers) ask(id)
+  }, CHALLENGE_MS)
+
+  // Still the connection the presenter proved, not another one under their peer ID.
+  const onHost = () => {
+    if (!hostPeerId || !mesh.peers.has(hostPeerId)) return false
+    return channelOf(mesh.connection(hostPeerId))?.theirs === hostKey
+  }
 
   helloAction.on(async (msg, peerId) => {
-    const v = await verifyHello(roomId, msg, peerId)
-    if (!v) return
+    const channel = await provenChannel(mesh.connection(peerId))
+    const v = await verifyHello(roomId, msg, { peerId, nonce: asked.get(peerId), channel })
+    if (!v) {
+      if (!verify && status !== 'outdated' && (await isOldHello(roomId, msg))) setStatus('outdated')
+      return
+    }
+    asked.delete(peerId)
     // A verified hello makes this peer the host. A reloaded presenter starts a
     // new sequence, so the counter starts over too.
     hostPeerId = peerId
-    verify = v
-    lastSeq = -1
+    hostKey = channel.theirs
+    if (v.session !== session) lastSeq = -1
+    session = v.session
+    verify = v.verify
     clearTimeout(missingTimer)
     setStatus('live')
     if (pending?.peerId === peerId) await onState(pending.data, peerId)
@@ -131,7 +167,7 @@ export function startAudience(app, roomId) {
       return
     }
     const s = validState(await verify(data))
-    if (!s || s.seq <= lastSeq || peerId !== hostPeerId) return
+    if (!s || s.session !== session || s.seq <= lastSeq || peerId !== hostPeerId || !onHost()) return
     lastSeq = s.seq
     state = s
     // A freshly opened poll pulls the audience to the poll tab.
@@ -166,7 +202,7 @@ export function startAudience(app, roomId) {
   const send = Object.fromEntries(Object.entries(LIMITS).map(([k, [rate, burst]]) => [k, limiter(rate, burst)]))
   const recv = Object.fromEntries(Object.entries(LIMITS).map(([k, [rate, burst]]) => [k, limiter(rate, burst)]))
   const toHost = (name, data) => {
-    if (!hostPeerId || !send[name]('self')) return false
+    if (!onHost() || !send[name]('self')) return false
     mesh.action(name).send({ ...data, voter: me.voter }, hostPeerId)
     return true
   }

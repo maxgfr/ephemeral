@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { signKeygen, sign } from '../vendor/pqbox.js'
 import { hex } from '../core/ids.js'
-import { createHost, loadHost, makeVerifier, verifyHello, roomIdOf } from '../room/identity.js'
+import { createHost, isOldHello, loadHost, makeVerifier, verifyHello, roomIdOf } from '../room/identity.js'
+import { channelOf } from '../room/channel.js'
 import { fullStore, memoryStore } from './helpers.js'
 
 const enc = new TextEncoder()
@@ -92,42 +93,87 @@ test('a key of another suite is refused, even when it hashes to the room ID', as
   const xwing = signKeygen('xwing')
   const roomId = roomIdOf(xwing.publicKey)
   const sig = hex(sign(xwing.secretKey, enc.encode(payload), { allowSuites: ['xwing'] }))
+  const { hello, expected } = await greeted()
   // Not a pqbox-max key: refused on size before any parsing.
   assert.equal(await makeVerifier(roomId, hex(xwing.publicKey)), null)
-  assert.equal(await verifyHello(roomId, { pub: hex(xwing.publicKey), payload, sig }, 'p1'), null)
+  assert.equal(await verifyHello(roomId, { pub: hex(xwing.publicKey), payload: hello.payload, sig }, expected), null)
 })
 
 test('a classical ECDSA P-256 key is refused, even when it hashes to the room ID', async () => {
   const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
   const pubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey))
   const roomId = roomIdOf(pubRaw)
-  const payload = JSON.stringify({ peerId: 'p1', t: Date.now() })
+  const { hello, expected } = await greeted()
+  const { payload } = hello
   const sig = hex(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, kp.privateKey, enc.encode(payload)))
   assert.equal(await makeVerifier(roomId, hex(pubRaw)), null)
-  assert.equal(await verifyHello(roomId, { pub: hex(pubRaw), payload, sig }, 'p1'), null)
+  assert.equal(await verifyHello(roomId, { pub: hex(pubRaw), payload, sig }, expected), null)
 })
 
-test('hello is bound to the sender peerId', async () => {
+/** A WebRTC connection between two certificates, as each end sees it. */
+const cert = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex').toUpperCase().match(/../g).join(':')
+const sdp = fp => ({ sdp: `v=0\r\na=group:BUNDLE 0\r\na=fingerprint:sha-256 ${fp}\r\na=setup:active\r\n` })
+function connect(a = cert(), b = cert()) {
+  const end = (mine, theirs) => channelOf({ localDescription: sdp(mine), remoteDescription: sdp(theirs) })
+  return [end(a, b), end(b, a)]
+}
+const nonce = () => hex(crypto.getRandomValues(new Uint8Array(16)))
+
+/** The presenter answers a phone's nonce over the connection between them. */
+async function greeted() {
   const { roomId, host } = await newHost()
-  const hello = await host.hello('peer-host')
-  assert.ok(await verifyHello(roomId, hello, 'peer-host'))
-  // Someone relaying the host's hello from their own connection
-  assert.equal(await verifyHello(roomId, hello, 'peer-mallory'), null)
-  // ... or rewriting the peerId in it
-  const rewritten = { ...hello, payload: hello.payload.replace('peer-host', 'peer-mallory') }
-  assert.equal(await verifyHello(roomId, rewritten, 'peer-mallory'), null)
-  // Wrong room
-  assert.equal(await verifyHello('f'.repeat(32), hello, 'peer-host'), null)
-  // Garbage
-  assert.equal(await verifyHello(roomId, { pub: 1 }, 'peer-host'), null)
-  assert.equal(await verifyHello(roomId, { ...hello, payload: '{' }, 'peer-host'), null)
-  assert.equal(await verifyHello(roomId, null, 'peer-host'), null)
+  const [atHost, atPhone] = connect()
+  const n = nonce()
+  const hello = await host.hello({ peerId: 'host', nonce: n, session: 's1', channel: atHost })
+  return { roomId, host, hello, expected: { peerId: 'host', nonce: n, channel: atPhone } }
+}
+
+test('a hello answers one nonce, over one connection', async () => {
+  const { roomId, host, hello, expected } = await greeted()
+  const ok = await verifyHello(roomId, hello, expected)
+  assert.equal(ok.session, 's1')
+  assert.deepEqual(await ok.verify(await host.sign({ seq: 7 })), { seq: 7 })
+  // Later, or to someone else: another nonce.
+  assert.equal(await verifyHello(roomId, hello, { ...expected, nonce: nonce() }), null)
+  assert.equal(await verifyHello(roomId, hello, { ...expected, nonce: undefined }), null)
+  // The same peer ID over another connection: whoever took it has another certificate.
+  assert.equal(await verifyHello(roomId, hello, { ...expected, channel: connect()[1] }), null)
+  assert.equal(await verifyHello(roomId, hello, { ...expected, channel: null }), null)
+  assert.equal(await verifyHello(roomId, hello, { ...expected, peerId: 'mallory' }), null)
+  assert.equal(await verifyHello('f'.repeat(32), hello, expected), null)
+  assert.equal(await verifyHello(roomId, hello), null)
+  for (const bad of [null, { pub: 1 }, { ...hello, payload: '{' }, { ...hello, payload: 'null' }])
+    assert.equal(await verifyHello(roomId, bad, expected), null)
 })
 
-test('verifyHello returns a verifier usable for later states', async () => {
+test('someone between the phone and the presenter cannot pass the hello on', async () => {
   const { roomId, host } = await newHost()
-  const verify = await verifyHello(roomId, await host.hello('p1'), 'p1')
-  assert.deepEqual(await verify(await host.sign({ seq: 7 })), { seq: 7 })
+  const [atHost, atMalloryUp] = connect()
+  const [atMalloryDown, atPhone] = connect()
+  // The phone's nonce goes to Mallory, under the presenter's peer ID; Mallory asks the presenter.
+  const n = nonce()
+  const relayed = await host.hello({ peerId: 'host', nonce: n, session: 's1', channel: atHost })
+  assert.ok(await verifyHello(roomId, relayed, { peerId: 'host', nonce: n, channel: atMalloryUp }))
+  const expected = { peerId: 'host', nonce: n, channel: atPhone }
+  assert.equal(await verifyHello(roomId, relayed, expected), null)
+  // Rewritten to fit, the signature no longer does; signed with another key, the room does not.
+  const body = { ...JSON.parse(relayed.payload), host: atMalloryDown.mine, guest: atMalloryDown.theirs }
+  assert.equal(await verifyHello(roomId, { ...relayed, payload: JSON.stringify(body) }, expected), null)
+  const mallory = await newHost()
+  const own = await mallory.host.hello({ peerId: 'host', nonce: n, session: 's1', channel: atMalloryDown })
+  assert.equal(await verifyHello(roomId, own, expected), null)
+  assert.equal(await verifyHello(roomId, { ...own, pub: host.pub }, expected), null)
+})
+
+test('a presenter page from before the nonce is not trusted, only told apart', async () => {
+  const { roomId, host, hello, expected } = await greeted()
+  const old = { pub: host.pub, ...(await host.sign({ peerId: 'host', t: Date.now() })) }
+  assert.equal(await verifyHello(roomId, old, expected), null)
+  assert.equal(await isOldHello(roomId, old), true)
+  assert.equal(await isOldHello(roomId, hello), false)
+  assert.equal(await isOldHello('f'.repeat(32), old), false)
+  assert.equal(await isOldHello(roomId, { ...old, sig: hello.sig }), false)
+  assert.equal(await isOldHello(roomId, null), false)
 })
 
 test('createHost rejects when the key cannot be stored', async () => {

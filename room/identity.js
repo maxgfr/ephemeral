@@ -14,6 +14,7 @@ import { hex, fromHex } from '../core/ids.js'
 import { idbStore } from './db.js'
 
 export const SUITE = 'pqbox-max'
+export const HELLO_VERSION = 2
 export const ROOM_ID_LENGTH = 32 // hex chars
 // pqbox-max sizes, PQB header included: anything longer is not ours.
 export const PUB_HEX_LENGTH = 2 * 2695
@@ -47,9 +48,12 @@ export async function loadHost(roomId, keys = idbStore('keys')) {
   return {
     pub: saved.pub,
     sign,
-    // Bound to our peerId so a peer relaying it from another connection fails.
-    async hello(peerId) {
-      return { pub: saved.pub, ...(await sign({ peerId, t: Date.now() })) }
+    // The answer to one phone's challenge, over one connection: peer IDs are
+    // only announced, so the signature names the certificates at both ends
+    // (room/channel.js). Relayed or replayed, it does not match.
+    async hello({ peerId, nonce, session, channel }) {
+      const body = { v: HELLO_VERSION, peerId, nonce, session, host: channel.mine, guest: channel.theirs }
+      return { pub: saved.pub, ...(await sign(body)) }
     },
   }
 }
@@ -75,20 +79,32 @@ export async function makeVerifier(roomId, pubHex) {
   }
 }
 
-// Returns a verifier for this room's states when `msg` is a valid hello from
-// `senderPeerId`, otherwise null. The cheap checks (key hashes to the room,
-// payload names the sender) run before the signature is verified.
-export async function verifyHello(roomId, msg, senderPeerId) {
+// `expected` is what this side knows by itself: the sender's peerId, the nonce
+// it sent them, and the connection's certificates. Returns the verifier of this
+// room's states and the presenter's session when `msg` answers it, otherwise
+// null. The cheap checks run before the signature is verified.
+export async function verifyHello(roomId, msg, { peerId, nonce, channel } = {}) {
   if (!msg || typeof msg.pub !== 'string' || typeof msg.payload !== 'string') return null
-  let claimed
+  if (!peerId || !nonce || !channel) return null
+  const answers = body =>
+    body?.v === HELLO_VERSION && body.peerId === peerId && body.nonce === nonce &&
+    body.host === channel.theirs && body.guest === channel.mine && typeof body.session === 'string'
   try {
-    claimed = JSON.parse(msg.payload)?.peerId
+    if (!answers(JSON.parse(msg.payload))) return null
   } catch {
     return null
   }
-  if (claimed !== senderPeerId) return null
   const verify = await makeVerifier(roomId, msg.pub)
   if (!verify) return null
   const body = await verify(msg)
-  return body?.peerId === senderPeerId ? verify : null
+  return answers(body) ? { session: body.session, verify } : null
+}
+
+// A presenter page from before the challenge: signed for this room, but bound
+// to nothing. Never trusted, only told apart so the phone can say what is wrong.
+export async function isOldHello(roomId, msg) {
+  if (!msg || typeof msg.payload !== 'string') return false
+  const verify = await makeVerifier(roomId, msg.pub)
+  const body = await verify?.(msg)
+  return typeof body?.peerId === 'string' && body.v === undefined && typeof body.t === 'number'
 }

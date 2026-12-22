@@ -13,7 +13,9 @@ import { createStore } from './store.js'
 import { toCsv } from './export.js'
 import { validVote, validAsk, validUpvote, validPollDraft, MAX_TEXT, MAX_OPTION } from './validate.js'
 import { verifyHello } from './identity.js'
-import { roomName, REACTIONS, BROADCAST_MS, LIMITS, joinUrl } from './protocol.js'
+import { channelOf, provenChannel } from './channel.js'
+import { randomId } from '../core/ids.js'
+import { roomName, REACTIONS, BROADCAST_MS, LIMITS, joinUrl, isNonce } from './protocol.js'
 import { loadRoom, saveRoom } from './saved.js'
 
 const UNSAVED = 'This browser is not saving the room (storage full or blocked): a reload will lose the polls and questions.'
@@ -90,6 +92,10 @@ export async function startHost(app, roomId, host) {
 
   const stateAction = mesh.action('state')
   const helloAction = mesh.action('hello')
+  const askAction = mesh.action('ask-id')
+  // One per page load: states from an earlier load, however signed, are not of this one.
+  const session = randomId(16)
+  const asked = new Map() // peerId -> the nonce we sent them
   let lastSigned = null
   let timer = 0
   let dirty = false
@@ -97,7 +103,7 @@ export async function startHost(app, roomId, host) {
   async function publish() {
     timer = 0
     dirty = false
-    lastSigned = await host.sign(store.snapshot())
+    lastSigned = await host.sign({ session, ...store.snapshot() })
     stateAction.send(lastSigned)
     showSaved(await saveRoom(roomId, store.toJSON()))
   }
@@ -127,22 +133,35 @@ export async function startHost(app, roomId, host) {
   mesh.onJoin(async id => {
     fog.setPrint(id, spotFor(id, { x0: 0.04, x1: 0.96, y0: 0.12, y1: 0.92, r: 0.035 }))
     renderCount()
-    helloAction.send(await host.hello(mesh.selfId), id)
+    channelOf(mesh.connection(id)) // from here on, it cannot change
+    asked.set(id, randomId(16))
+    askAction.send(asked.get(id), id)
     if (!lastSigned || dirty) await publish()
     else stateAction.send(lastSigned, id)
   })
 
   mesh.onLeave(id => {
     fog.removePrint(id)
-    for (const l of Object.values(limits)) l.forget(id)
+    for (const l of [...Object.values(limits), askLimit]) l.forget(id)
+    asked.delete(id)
     renderCount()
   })
 
   mesh.onError(() => (statusLine.textContent = 'Could not reach the signaling relays. Check the network, then reload.'))
 
+  // Prove who we are to whoever asks, over the connection they asked on.
+  const askLimit = limiter(1, 3)
+  askAction.on(async (nonce, peerId) => {
+    if (!isNonce(nonce) || !askLimit(peerId)) return
+    const channel = await provenChannel(mesh.connection(peerId))
+    if (!channel) return
+    helloAction.send(await host.hello({ peerId: mesh.selfId, nonce, session, channel }), peerId)
+  })
+
   // Another tab holding this room's key would confuse the audience.
   helloAction.on(async (msg, peerId) => {
-    if (await verifyHello(roomId, msg, peerId)) {
+    const expected = { peerId, nonce: asked.get(peerId), channel: await provenChannel(mesh.connection(peerId)) }
+    if (await verifyHello(roomId, msg, expected)) {
       statusLine.textContent = 'This room is also open as presenter in another tab. Close one of them.'
       statusLine.dataset.tone = 'warn'
     }

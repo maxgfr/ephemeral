@@ -48,6 +48,8 @@ export function openRoom(roomId, options = {}) {
     // browser agrees on exactly who is extra, without any coordination.
     isExtra: cap => [selfId, ...peers].sort().indexOf(selfId) >= cap,
     peers, // connected peer IDs, excluding self
+    // The RTCPeerConnection to a peer, for what is tied to it (room/channel.js).
+    connection: id => room.getPeers()[id],
     onJoin: listen(joinFns),
     onLeave: listen(leaveFns),
     onError: listen(errorFns),

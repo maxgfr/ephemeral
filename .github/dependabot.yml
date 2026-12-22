@@ -13,7 +13,7 @@ updates:
     groups:
       vendored:
         patterns: ["*"]
-  # Manual browser checks (Playwright).
+  # Browser checks (Playwright).
   - package-ecosystem: npm
     directory: /scripts/e2e
     schedule:

@@ -73,7 +73,7 @@ room/       the room app (identity on pqbox, storage, store, validation, export,
 widget/     ephemeral.js, the embeddable script
 site/       landing page assets
 vendor/     Trystero, qrcode-generator and pqbox, bundled and pinned (see scripts/vendor.sh)
-scripts/    vendor.sh, and e2e/ for manual browser checks
+scripts/    vendor.sh, and e2e/ for browser checks
 tests/      node --test
 ```
 
@@ -83,8 +83,9 @@ All rooms use the Trystero app ID `ephemeral-v1`, with prefixed room names (`roo
 
 | Action | Direction | Payload |
 |---|---|---|
-| `hello` | presenter → new peer | `{ pub, payload, sig }`, the payload being `{ peerId, t }` |
-| `state` | presenter → everyone | `{ payload, sig }`, the payload being `{ seq, poll, tally, questions }` |
+| `ask-id` | everyone → new peer | a fresh nonce, 32 hex characters |
+| `hello` | presenter → whoever asked | `{ pub, payload, sig }`, the payload being `{ v: 2, peerId, nonce, session, host, guest }` |
+| `state` | presenter → everyone | `{ payload, sig }`, the payload being `{ session, seq, poll, tally, questions }` |
 | `react` | everyone → everyone | an emoji from the allow-list |
 | `vote` | audience → presenter | `{ pollId, option, voter }` |
 | `ask` | audience → presenter | `{ id, text, voter }`, at most 200 characters |
@@ -98,10 +99,12 @@ The widget uses `react` and `pos` (a scroll ratio in [0, 1], sent at most once a
 
 The room's cryptography is [pqbox](https://github.com/maxgfr/pqbox), a post-quantum crypto toolkit, in its default suite `pqbox-max`. The presenter's browser generates a composite signing key pair, ML-DSA-87 (FIPS 204) + ECDSA P-384: a signature verifies only if both halves do, so forging one means breaking both, a quantum computer included. The room ID is the first 32 hex characters (128 bits) of `SHA3-256(public key)`, so the URL itself commits to the key.
 
-- `hello` is signed and bound to the presenter's peer ID. A phone accepts it only if the key hashes to the room ID in the URL, the signature verifies, and the signed peer ID is the sender's. That peer becomes the presenter.
-- `state` is accepted only from that peer, only with a valid signature, and only with a `seq` higher than the last one. A forged state is dropped, and so is one replayed within the same sequence.
-- When the presenter reloads, a fresh signed `hello` resets the sequence.
-- The peer ID in `hello` is the one signaling announces, not something the connection proves. A participant with a modified client who takes the presenter's peer ID can relay that `hello`: they still cannot forge a state, but they can see, hold back or change what a phone sends to the presenter, or show it an older signed state.
+- A peer ID is only what signaling announces, so it proves nothing. A phone sends every peer a fresh nonce, and the presenter answers with a signed `hello` naming that nonce, its peer ID, and the certificates (DTLS fingerprints) at both ends of the connection it was asked on (`host` and `guest`). The phone accepts it only if the key hashes to the room ID in the URL, the signature verifies, and all of these are what the phone itself sees. That peer becomes the presenter.
+- So a `hello` played again has the wrong nonce, and one passed along by a participant in the middle has the wrong certificates, even under the presenter's peer ID.
+- The certificates are read when the connection opens and cannot change after that. Where the browser tells which one the peer really showed (all but Firefox), it is compared too.
+- `state` is accepted only from the presenter, over that same connection, only with a valid signature, only with the `session` named in `hello`, and only with a `seq` higher than the last one. A forged state is dropped, and so is an older one. Votes and questions are sent over that connection only.
+- `session` is new each time the presenter's page loads: after a reload, a fresh `hello` starts the sequence over.
+- Pages loaded before this version sign another `hello` (`{ peerId, t }`), which is not trusted. A phone that receives one says that the presenter's page is out of date; reloading it is enough, as the room, its key and its link do not change. The other way around, a phone still on the old page shows "Presenter not found" until it is reloaded.
 - pqbox reads `pqbox-max` objects only: a key or signature of another suite, or a classical one, is refused.
 
 A public key is 2,695 bytes and a signature 4,729, so a `hello` is about 15 KB of hex and a `state` carries about 9.5 KB of signature on top of its payload; Trystero splits them into chunks. pqbox runs as WebAssembly, embedded in `vendor/pqbox.js` (about 650 KB, 260 KB gzipped) and initialized synchronously on import: no `.wasm` file is fetched, so it works from any static host. The room page loads it only when a room opens; the widget never does.
@@ -143,10 +146,11 @@ node --test                   # unit tests (Node 22+)
 
 To test the widget from another origin locally, the server hosting `widget/` must send `Access-Control-Allow-Origin: *`, as GitHub Pages does.
 
-Browser checks (two tabs, reactions, reading dots, the widget cap, a full room session with a reload, an attacker and the CSV export) live in `scripts/e2e`. They use the real public relays, so they are not run in CI:
+Browser checks live in `scripts/e2e`. `presenter.mjs` plays a participant who takes the presenter's peer ID and replays what it signed; it brings its own relay and reaches nothing outside the machine, so CI runs it. The others (two tabs, reactions, reading dots, the widget cap, a full room session with a reload, an attacker and the CSV export) use the real public relays, so they are not run in CI:
 
 ```bash
-cd scripts/e2e && npm install && npx playwright install chromium
+cd scripts/e2e && npm ci && npx playwright install chromium
+npm run presenter                          # needs no server and no network
 npm test                                   # against http://localhost:8000
 BASE=https://maxgfr.github.io/ephemeral npm test
 npm run og                                 # regenerate site/og.png
