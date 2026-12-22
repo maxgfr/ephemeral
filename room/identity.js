@@ -34,7 +34,10 @@ export async function createHost(keys = idbStore('keys')) {
 }
 
 export async function loadHost(roomId, keys = idbStore('keys')) {
-  const saved = await keys.get(keyName(roomId)).catch(() => undefined)
+  // Without it the presenter would be taken for a phone, so a read that fails is
+  // tried again. After that, it is a phone whose browser blocks IndexedDB.
+  const read = () => keys.get(keyName(roomId))
+  const saved = await read().catch(read).catch(() => undefined)
   if (!(saved?.secretKey instanceof Uint8Array) || typeof saved.pub !== 'string') return null
   const { secretKey } = saved
 

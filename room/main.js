@@ -89,6 +89,11 @@ async function route() {
 
 route().catch(err => {
   console.error(err)
+  if (err?.name === 'RoomUnreadable') {
+    return screen('Your room could not be read.', [
+      'This browser holds the polls and questions of this room, but did not give them back. Nothing was changed. Try again; if it keeps failing, restart the browser.',
+    ], [h('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, 'Try again'), h('a', { class: 'btn btn-quiet', href: '#new' }, 'Create another room')])
+  }
   screen('The room could not start.', [
     'A script failed to load. Reload the page; if it keeps failing, a network filter or a browser extension may be blocking it.',
   ], [h('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, 'Try again')])

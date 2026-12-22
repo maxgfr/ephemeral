@@ -179,3 +179,15 @@ test('a presenter page from before the nonce is not trusted, only told apart', a
 test('createHost rejects when the key cannot be stored', async () => {
   await assert.rejects(createHost(fullStore()))
 })
+
+test('a passing read failure does not turn the presenter into a phone', async () => {
+  const { keys, roomId } = await newHost()
+  let failures = 1
+  const flaky = { get: async k => {
+    if (failures-- > 0) throw new Error('not now')
+    return keys.get(k)
+  } }
+  assert.ok(await loadHost(roomId, flaky))
+  failures = 2
+  assert.equal(await loadHost(roomId, flaky), null)
+})
