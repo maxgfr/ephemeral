@@ -132,11 +132,26 @@ try {
   }, roomId)
   check('the presenter answers whoever asks', JSON.parse(got.hello?.payload ?? '{}').peerId === got.from)
 
+  const says = (p, selector, text, timeout = 30_000) =>
+    p.waitForFunction(([s, t]) => document.querySelector(s)?.textContent.includes(t), [selector, text], { timeout }).then(() => true, () => false)
+  check('the phone says that its vote is counted', await says(phone, '.poll-meta', 'Vote counted', 10_000))
+
   /* ---------- The presenter reloads: same room, new session ---------- */
-  await host.reload()
-  await phone.waitForFunction(() => document.querySelector('.status')?.dataset.state !== 'live', null, { timeout: 30_000 }).catch(() => {})
-  check('a phone finds the presenter again after a reload', await isLive(phone))
-  await phone.waitForSelector('.options, .option, .result', { timeout: 10_000 }).catch(() => {})
+  // Right after a change: it must be on disk already.
+  await host.click('text=New poll')
+  await host.fill('#poll-q', 'Still there?')
+  await host.fill('input[name=option0]', 'Yes')
+  await host.fill('input[name=option1]', 'No')
+  await host.evaluate(() => {
+    document.querySelector('.poll-form button[type=submit]').click()
+    location.reload()
+  })
+  check('a change survives an immediate reload', await says(host, '.poll-question', 'Still there?'))
+  // What the phone shows from here on can only come from the reloaded page.
+  check('a phone finds the presenter again after a reload', await says(phone, '.poll-question', 'Still there?') && await isLive(phone))
+  await phone.click('.option >> nth=0', { timeout: 10_000 }).catch(e => check('it can vote again', false, e.message))
+  check('its vote reaches the reloaded page', await counted(1))
+  check('which says so', await says(phone, '.poll-meta', 'Vote counted', 10_000))
   await spy.context().close()
   await phone.context().close()
 
@@ -174,6 +189,14 @@ try {
   check('nothing is sent to them', (await mallory.evaluate(() => window.seen.votes.length)) === 0)
   await mallory.context().close()
   await victim.context().close()
+
+  /* ---------- No relay answers ---------- */
+  const lone = await browser.newContext()
+  await lone.routeWebSocket(/^wss:/, ws => ws.close())
+  const cut = await lone.newPage()
+  await cut.goto(`${BASE}/room/#new`)
+  check('the presenter hears that no relay answers', await says(cut, '.host-status', 'No signaling relay answers'))
+  await lone.close()
 
   /* ---------- A presenter page from before the challenge ---------- */
   const old = await page({

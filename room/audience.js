@@ -10,19 +10,21 @@ import { h, replaceKeepingFocus } from './dom.js'
 import { icons } from './icons.js'
 import { isOldHello, verifyHello } from './identity.js'
 import { channelOf, provenChannel } from './channel.js'
-import { validSigned, validState, MAX_TEXT } from './validate.js'
-import { roomName, REACTIONS, HELLO_TIMEOUT_MS, CHALLENGE_MS, LIMITS } from './protocol.js'
+import { validSigned, validState, validVote, MAX_TEXT } from './validate.js'
+import { roomName, REACTIONS, HELLO_TIMEOUT_MS, CHALLENGE_MS, RELAY_GRACE_MS, LIMITS } from './protocol.js'
 
 const STATUS = {
   connecting: 'Joining the room…',
   live: 'Connected',
-  away: 'The presenter disconnected. Waiting for them to come back…',
+  away: 'Connection to the presenter lost. Waiting for it to come back…',
   missing: 'Presenter not found. The room only exists while the presenter’s screen is open. Still trying.',
   reconnecting: 'Reconnecting…',
+  unreachable: 'No signaling relay answers, so the presenter cannot be found. Check the network. Still trying.',
   outdated: 'The presenter’s page is out of date. Ask them to reload it: the room and its link stay the same.',
 }
 
-// Kept on this phone only: what I voted, asked and upvoted, plus a random
+// Kept on this phone only: what I voted (and what the presenter's screen said
+// it counted), asked and upvoted, plus a random
 // voter id so a reload replaces my vote instead of adding one.
 function remember(key, fallback) {
   try {
@@ -35,7 +37,7 @@ function remember(key, fallback) {
 export function startAudience(app, roomId) {
   const mesh = openRoom(roomName(roomId))
   const memKey = `ephemeral-me-${roomId}`
-  const me = remember(memKey, { votes: {}, asked: [], upvoted: [], voter: randomId(8) })
+  const me = remember(memKey, { votes: {}, counted: {}, asked: [], upvoted: [], voter: randomId(8) })
   const save = () => {
     try {
       localStorage.setItem(memKey, JSON.stringify(me))
@@ -49,7 +51,7 @@ export function startAudience(app, roomId) {
   let verify = null
   let lastSeq = -1
   let state = null
-  let pending = null // a state that arrived before its hello
+  const pending = new Map() // peerId -> a state that arrived before its hello
   let status = 'connecting'
   let tab = 'poll'
   let lastPollId = null
@@ -80,7 +82,7 @@ export function startAudience(app, roomId) {
       h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Room' }, tabPoll, tabQ),
       viewPoll,
       viewQ,
-      h('p', { class: 'privacy' }, 'People in this room can see your IP address, as with any peer-to-peer call. Nothing is stored on a server.'),
+      h('p', { class: 'privacy' }, 'People in this room can see your IP address, as with any peer-to-peer call. So can the public relays, Google and Cloudflare, which help phones connect: they never see votes or questions.'),
       reactBar,
       layer,
     ),
@@ -95,7 +97,7 @@ export function startAudience(app, roomId) {
     statusBar.dataset.state = s
     statusText.textContent = STATUS[s]
     clearTimeout(rejoinTimer)
-    rejoin.hidden = s !== 'missing' && s !== 'outdated'
+    rejoin.hidden = s !== 'missing' && s !== 'outdated' && s !== 'unreachable'
     if (s === 'away' || s === 'reconnecting') rejoinTimer = setTimeout(() => (rejoin.hidden = false), 10_000)
     renderCount()
     renderPoll()
@@ -127,11 +129,28 @@ export function startAudience(app, roomId) {
     channelOf(mesh.connection(id)) // from here on, it cannot change
     ask(id)
   })
-  mesh.onLeave(id => asked.delete(id))
+  mesh.onLeave(id => {
+    asked.delete(id)
+    pending.delete(id)
+  })
   // A question can get lost: while nobody answered, ask again.
   setInterval(() => {
     if (!onHost()) for (const id of mesh.peers) ask(id)
   }, CHALLENGE_MS)
+
+  // Do not blame the presenter while no relay could tell where they are.
+  let lastUp = performance.now()
+  let before = null // the status to go back to
+  setInterval(() => {
+    const up = mesh.relaysUp() !== false
+    if (up) lastUp = performance.now()
+    if (status === 'unreachable') {
+      if (up) setStatus(before)
+    } else if (status !== 'live' && status !== 'outdated' && performance.now() - lastUp > RELAY_GRACE_MS) {
+      before = status === 'connecting' ? 'missing' : status
+      setStatus('unreachable')
+    }
+  }, 1000)
 
   // Still the connection the presenter proved, not another one under their peer ID.
   const onHost = () => {
@@ -147,23 +166,28 @@ export function startAudience(app, roomId) {
       return
     }
     asked.delete(peerId)
-    // A verified hello makes this peer the host. A reloaded presenter starts a
-    // new sequence, so the counter starts over too.
+    // A verified hello makes this peer the host. Over a new connection, what
+    // they said before may be over: start from what they say now.
+    if (peerId !== hostPeerId || channel.theirs !== hostKey || v.session !== session) {
+      lastSeq = -1
+      state = null
+    }
     hostPeerId = peerId
     hostKey = channel.theirs
-    if (v.session !== session) lastSeq = -1
     session = v.session
     verify = v.verify
     clearTimeout(missingTimer)
-    setStatus('live')
-    if (pending?.peerId === peerId) await onState(pending.data, peerId)
-    pending = null
+    const waiting = pending.get(peerId)
+    pending.delete(peerId)
+    if (waiting) await onState(waiting, peerId)
+    if (onHost()) setStatus('live')
   })
 
   async function onState(data, peerId) {
     if (!validSigned(data)) return
-    if (peerId !== hostPeerId) {
-      pending = { data, peerId }
+    // Also under the presenter's peer ID, until this connection is proven.
+    if (peerId !== hostPeerId || !onHost()) {
+      pending.set(peerId, data)
       return
     }
     const s = validState(await verify(data))
@@ -201,10 +225,10 @@ export function startAudience(app, roomId) {
 
   const send = Object.fromEntries(Object.entries(LIMITS).map(([k, [rate, burst]]) => [k, limiter(rate, burst)]))
   const recv = Object.fromEntries(Object.entries(LIMITS).map(([k, [rate, burst]]) => [k, limiter(rate, burst)]))
+  // Null when it cannot be sent now, otherwise a promise: whether it left.
   const toHost = (name, data) => {
-    if (!onHost() || !send[name]('self')) return false
-    mesh.action(name).send({ ...data, voter: me.voter }, hostPeerId)
-    return true
+    if (!onHost() || !send[name]('self')) return null
+    return mesh.action(name).send({ ...data, voter: me.voter }, hostPeerId)
   }
 
   const reactAction = mesh.action('react')
@@ -240,16 +264,49 @@ export function startAudience(app, roomId) {
 
   /* ---------- Poll ---------- */
 
+  let voteFailed = null // the poll a vote could not be sent for
+
+  async function castVote(pollId, option) {
+    const sent = toHost('vote', { pollId, option })
+    if (!sent) return
+    const was = { vote: me.votes[pollId], counted: me.counted[pollId] }
+    const put = (key, value) => (value === undefined ? delete me[key][pollId] : (me[key][pollId] = value))
+    voteFailed = null
+    put('votes', option)
+    if (was.counted !== option) put('counted', undefined)
+    save()
+    renderPoll()
+    if (await sent) return
+    if (me.votes[pollId] !== option || me.counted[pollId] === option) return
+    voteFailed = pollId
+    put('votes', was.vote)
+    put('counted', was.counted)
+    save()
+    renderPoll()
+  }
+
+  // Only the presenter's screen knows what it counted. A page from before this
+  // message never says so, and the vote then stays unconfirmed.
+  mesh.action('counted').on((d, peerId) => {
+    const v = validVote(d)
+    if (!v || peerId !== hostPeerId || !onHost() || me.votes[v.pollId] !== v.option) return
+    me.counted[v.pollId] = v.option
+    save()
+    renderPoll()
+  })
+
   function renderPoll() {
     const poll = state?.poll
     if (!poll) {
-      viewPoll.replaceChildren(h('div', { class: 'empty' },
-        h('p', { class: 'empty-title' }, status === 'live' ? 'No poll right now.' : 'Waiting for the presenter.'),
-        h('p', {}, status === 'live' ? 'When the presenter opens one, it shows up here.' : 'Polls appear here once you are connected.')))
+      const [title, text] = status !== 'live' ? ['Waiting for the presenter.', 'Polls appear here once you are connected.']
+        : state ? ['No poll right now.', 'When the presenter opens one, it shows up here.']
+        : ['Waiting for the presenter’s screen.', 'What it shows appears here in a moment.']
+      viewPoll.replaceChildren(h('div', { class: 'empty' }, h('p', { class: 'empty-title' }, title), h('p', {}, text)))
       return
     }
     const mine = me.votes[poll.id]
     const voted = mine !== undefined
+    const counted = voted && me.counted[poll.id] === mine
     const showResults = voted || !poll.open
     const total = state.tally.reduce((a, b) => a + b, 0)
     const canVote = poll.open && status === 'live'
@@ -264,21 +321,17 @@ export function startAudience(app, roomId) {
               class: 'option', type: 'button', 'data-key': `o-${poll.id}-${i}`,
               'aria-pressed': String(mine === i), disabled: !canVote,
               style: { '--share': share },
-              onclick: () => {
-                if (toHost('vote', { pollId: poll.id, option: i })) {
-                  me.votes[poll.id] = i
-                  save()
-                  renderPoll()
-                }
-              },
+              onclick: () => castVote(poll.id, i),
             },
             h('span', { class: 'option-label' }, label, mine === i ? h('span', { class: 'tag option-mine' }, 'Your vote') : null),
             showResults ? h('span', { class: 'option-count num' }, `${Math.round(share * 100)}%`) : null),
           )
         })),
       h('p', { class: 'poll-meta' },
-        !poll.open ? `Voting closed · ${total} ${total === 1 ? 'vote' : 'votes'}`
-          : voted ? 'Vote counted. Tap another option to change it.'
+        !poll.open ? `Voting closed · ${total} ${total === 1 ? 'vote' : 'votes'}${voted && !counted ? ' · yours was not confirmed' : ''}`
+          : voteFailed === poll.id ? 'Your last vote was not sent. Tap an option to try again.'
+          : counted ? 'Vote counted. Tap another option to change it.'
+          : voted ? 'Not confirmed by the presenter’s screen yet. Tap again to resend.'
           : 'Tap an option to vote.'),
     ])
   }
@@ -298,12 +351,13 @@ export function startAudience(app, roomId) {
     askNote,
   )
   textarea.addEventListener('input', () => (counter.textContent = `${textarea.value.length}/${MAX_TEXT}`))
-  askForm.addEventListener('submit', e => {
+  askForm.addEventListener('submit', async e => {
     e.preventDefault()
     const text = textarea.value.trim()
     if (!text) return
     const id = randomId(6)
-    if (!toHost('ask', { id, text })) {
+    const sent = toHost('ask', { id, text })
+    if (!sent) {
       askNote.textContent = hostPeerId ? 'Slow down a little, then try again.' : 'Not connected to the presenter yet.'
       return
     }
@@ -311,19 +365,32 @@ export function startAudience(app, roomId) {
     save()
     textarea.value = ''
     counter.textContent = `0/${MAX_TEXT}`
-    askNote.textContent = 'Sent. It shows up below once the presenter’s screen has it.'
+    askNote.textContent = 'Sending…'
+    if (await sent) {
+      const shown = state?.questions.some(q => q.id === id)
+      askNote.textContent = shown ? '' : 'Sent. It shows up below once the presenter’s screen has it.'
+      return
+    }
+    me.asked = me.asked.filter(x => x !== id)
+    save()
+    if (!textarea.value) textarea.value = text
+    counter.textContent = `${textarea.value.length}/${MAX_TEXT}`
+    askNote.textContent = 'Not sent: the connection dropped. Try again.'
   })
 
   const qList = h('ol', { class: 'questions' })
   const qEmpty = h('p', { class: 'empty' }, 'No questions yet. Be the first.')
-  viewQ.append(askForm, qEmpty, qList)
+  const qMore = h('p', { class: 'ask-note' })
+  viewQ.append(askForm, qEmpty, qList, qMore)
 
   function renderQuestions() {
     const qs = state?.questions ?? []
     askBtn.disabled = status !== 'live'
     const open = qs.filter(q => !q.answered).length
     qBadge.textContent = open ? String(open) : ''
-    qEmpty.hidden = qs.length > 0
+    qEmpty.hidden = !state || qs.length > 0
+    const more = state?.more ?? 0
+    qMore.textContent = more ? `${more} more ${more === 1 ? 'question is' : 'questions are'} only on the presenter’s screen: the list is full.` : ''
     if (qs.some(q => me.asked.includes(q.id))) askNote.textContent = ''
     replaceKeepingFocus(qList, qs.map(q => {
       const up = me.upvoted.includes(q.id)
@@ -337,12 +404,16 @@ export function startAudience(app, roomId) {
           class: 'upvote', type: 'button', 'data-key': `u-${q.id}`, 'aria-pressed': String(up),
           'aria-label': `${up ? 'Upvoted' : 'Upvote'}, ${q.votes} ${q.votes === 1 ? 'vote' : 'votes'}`,
           disabled: up || mine || status !== 'live',
-          onclick: () => {
-            if (toHost('upvote', { questionId: q.id })) {
-              me.upvoted.push(q.id)
-              save()
-              renderQuestions()
-            }
+          onclick: async () => {
+            const sent = toHost('upvote', { questionId: q.id })
+            if (!sent) return
+            me.upvoted.push(q.id)
+            save()
+            renderQuestions()
+            if (await sent) return
+            me.upvoted = me.upvoted.filter(x => x !== q.id)
+            save()
+            renderQuestions()
           },
         }, h('span', { html: icons.up }), h('span', { class: 'num' }, String(q.votes))),
       )

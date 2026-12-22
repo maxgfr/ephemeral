@@ -15,10 +15,11 @@ import { validVote, validAsk, validUpvote, validPollDraft, MAX_TEXT, MAX_OPTION 
 import { verifyHello } from './identity.js'
 import { channelOf, provenChannel } from './channel.js'
 import { randomId } from '../core/ids.js'
-import { roomName, REACTIONS, BROADCAST_MS, LIMITS, joinUrl, isNonce } from './protocol.js'
+import { roomName, REACTIONS, BROADCAST_MS, LIMITS, RELAY_GRACE_MS, joinUrl, isNonce } from './protocol.js'
 import { loadRoom, saveRoom } from './saved.js'
 
 const UNSAVED = 'This browser is not saving the room (storage full or blocked): a reload will lose the polls and questions.'
+const TWIN = 'This room is also open as presenter in another tab. Close one of them.'
 
 export async function startHost(app, roomId, host) {
   const store = createStore(await loadRoom(roomId))
@@ -93,6 +94,7 @@ export async function startHost(app, roomId, host) {
   const stateAction = mesh.action('state')
   const helloAction = mesh.action('hello')
   const askAction = mesh.action('ask-id')
+  const countedAction = mesh.action('counted')
   // One per page load: states from an earlier load, however signed, are not of this one.
   const session = randomId(16)
   const asked = new Map() // peerId -> the nonce we sent them
@@ -105,27 +107,21 @@ export async function startHost(app, roomId, host) {
     dirty = false
     lastSigned = await host.sign({ session, ...store.snapshot() })
     stateAction.send(lastSigned)
-    showSaved(await saveRoom(roomId, store.toJSON()))
   }
 
   // Say so when the room stops being saved, and stop saying so once it is again.
   let unsaved = false
-  function showSaved(saved) {
-    if (saved !== unsaved) return
-    unsaved = !saved
-    if (unsaved) {
-      statusLine.textContent = UNSAVED
-      statusLine.dataset.tone = 'warn'
-    } else if (statusLine.textContent === UNSAVED) {
-      delete statusLine.dataset.tone
-      renderCount()
-    }
+  async function keep() {
+    unsaved = !(await saveRoom(roomId, store.toJSON()))
+    renderStatus()
   }
 
   // At most one state every BROADCAST_MS, so thirty people voting at once
-  // don't turn into thirty broadcasts.
+  // don't turn into thirty broadcasts. Saving does not wait: the page may be
+  // reloaded right away.
   function changed() {
     render()
+    keep()
     dirty = true
     if (!timer) timer = setTimeout(publish, BROADCAST_MS)
   }
@@ -144,10 +140,9 @@ export async function startHost(app, roomId, host) {
     fog.removePrint(id)
     for (const l of [...Object.values(limits), askLimit]) l.forget(id)
     asked.delete(id)
+    store.forget(id)
     renderCount()
   })
-
-  mesh.onError(() => (statusLine.textContent = 'Could not reach the signaling relays. Check the network, then reload.'))
 
   // Prove who we are to whoever asks, over the connection they asked on.
   const askLimit = limiter(1, 3)
@@ -159,11 +154,12 @@ export async function startHost(app, roomId, host) {
   })
 
   // Another tab holding this room's key would confuse the audience.
+  let twin = false
   helloAction.on(async (msg, peerId) => {
     const expected = { peerId, nonce: asked.get(peerId), channel: await provenChannel(mesh.connection(peerId)) }
     if (await verifyHello(roomId, msg, expected)) {
-      statusLine.textContent = 'This room is also open as presenter in another tab. Close one of them.'
-      statusLine.dataset.tone = 'warn'
+      twin = true
+      renderStatus()
     }
   })
 
@@ -180,7 +176,10 @@ export async function startHost(app, roomId, host) {
   mesh.action('vote').on((d, peerId) => {
     const v = validVote(d)
     const who = v && store.identify(peerId, v.voter)
-    if (who && limits.vote(peerId) && store.vote(who, v)) changed()
+    if (!who || !limits.vote(peerId)) return
+    if (store.vote(who, v)) changed()
+    // Also for a vote sent again: the first answer may have been lost.
+    if (store.counted(who, v)) countedAction.send({ pollId: v.pollId, option: v.option }, peerId)
   })
   mesh.action('ask').on((d, peerId) => {
     const q = validAsk(d)
@@ -312,9 +311,30 @@ export async function startHost(app, roomId, host) {
     const n = mesh.peers.size
     countNum.textContent = String(n)
     countLabel.textContent = n === 1 ? 'person here' : 'people here'
-    if (statusLine.dataset.tone !== 'warn') {
-      statusLine.textContent = n ? 'Live. Only this browser can run polls in this room.' : 'Waiting for the first person to join.'
-    }
+    renderStatus()
+  }
+
+  // Null until a relay answered or RELAY_GRACE_MS went by, then whether one does.
+  let reachable = null
+  let lastUp = performance.now()
+  setInterval(() => {
+    const up = mesh.relaysUp()
+    if (up !== false) lastUp = performance.now()
+    const now = up !== false ? true : performance.now() - lastUp > RELAY_GRACE_MS ? false : reachable
+    if (now === reachable) return
+    reachable = now
+    renderStatus()
+  }, 1000)
+
+  function renderStatus() {
+    const n = mesh.peers.size
+    const warning = twin ? TWIN : unsaved ? UNSAVED
+      : reachable === false ? `No signaling relay answers, so nobody ${n ? 'else ' : ''}can join. Check the network, then reload.` : ''
+    const text = warning || (n ? 'Live. Only this browser can run polls in this room.'
+      : reachable ? 'Waiting for the first person to join.' : 'Reaching the signaling relays…')
+    if (statusLine.textContent !== text) statusLine.textContent = text // a live region: only news
+    if (warning) statusLine.dataset.tone = 'warn'
+    else delete statusLine.dataset.tone
   }
 
   function render() {
@@ -381,4 +401,5 @@ export async function startHost(app, roomId, host) {
   render()
   renderCount()
   publish()
+  keep()
 }

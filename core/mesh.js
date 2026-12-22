@@ -1,9 +1,10 @@
 // Thin wrapper over Trystero: tracked presence, several listeners per event,
 // cached actions. Trystero 0.25 only allows one handler per event property,
 // so everything here fans out to Sets.
-import { joinRoom, selfId } from '../vendor/trystero.js'
+import * as trystero from '../vendor/trystero.js'
 import { relayConfig } from './relays.js'
 
+const { joinRoom, selfId } = trystero
 export { selfId }
 
 // One appId for everything, rooms namespaced by prefix ("room-…", "widget-…").
@@ -60,12 +61,20 @@ export function openRoom(roomId, options = {}) {
       const handlers = new Set()
       a.onMessage = (data, { peerId }) => handlers.forEach(h => h(data, peerId))
       const wrapped = {
-        // A peer can vanish mid-send; that's not an error worth surfacing.
-        send: (data, target) => a.send(data, target ? { target } : undefined).catch(() => {}),
+        // A peer can vanish mid-send: that never throws, but says false. True
+        // only means that it left: Trystero does not tell whether it arrived.
+        send: (data, target) => a.send(data, target ? { target } : undefined).then(() => true, () => false),
         on: listen(handlers),
       }
       actions.set(name, wrapped)
       return wrapped
+    },
+
+    // Whether a signaling relay is reachable: without one, no peer can be found.
+    // Null when nothing tells (the browser may hold an older vendor/trystero.js).
+    relaysUp() {
+      const sockets = Object.values(trystero.getRelaySockets?.() ?? {})
+      return sockets.length ? sockets.some(s => s.readyState === 1) : null
     },
 
     leave() {
