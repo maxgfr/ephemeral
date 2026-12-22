@@ -13,7 +13,7 @@ For talks, classes and meetings.
 2. Put that screen on the projector. It shows a QR code, the link and the number of people in the room.
 3. The audience scans the code and lands on the same URL. Their phones show a reaction bar, the current poll and the questions.
 
-Everyone uses the same URL. The browser that holds the room's private key is the presenter; everyone else is audience. Reload the presenter tab and you get your role back, along with the polls and questions, which are saved in that browser's IndexedDB. The key pair is stored there as [pqbox](https://github.com/maxgfr/pqbox) bytes (see [Privacy](#privacy) for what that means on a shared origin). If the browser refuses to store them (full or blocked storage), the presenter screen says a reload will lose the room.
+Everyone uses the same URL. The browser that holds the room's private key is the presenter; everyone else is audience. Reload the presenter tab and you get your role back, along with the polls and questions, which are saved in that browser's IndexedDB. The key pair is stored there as [pqbox](https://github.com/maxgfr/pqbox) bytes (see [Privacy](#privacy) for what that means on a shared origin). Every change is saved right away. If the browser refuses to store them (full or blocked storage), the presenter screen says a reload will lose the room; if it cannot read them back, the page says so and leaves them untouched.
 
 On the presenter screen:
 
@@ -25,7 +25,7 @@ On the presenter screen:
 
 Polls take two to four options; bars update live and the screen clears when you close voting. Questions are sorted by votes; you can mark them answered or hide them. The download button in the toolbar saves the session as CSV: every poll with its final counts, and the visible questions. The file is built in the presenter's browser.
 
-A phone that reloads keeps its vote: it stores a random voter ID in `localStorage` and sends it along, so a second vote replaces the first instead of adding to it. If a phone loses the presenter for more than 10 seconds, typically after the screen locks on iOS, a **Rejoin** button appears.
+A phone that reloads keeps its vote: it stores a random voter ID in `localStorage` and sends it along, so a second vote replaces the first instead of adding to it. It says "Vote counted" only once the presenter's screen answered that it was. If a phone loses the presenter for more than 10 seconds, typically after the screen locks on iOS, a **Rejoin** button appears.
 
 ## The widget
 
@@ -53,12 +53,24 @@ How it behaves on your page:
 - Everything renders inside one `<ephemeral-widget>` element with a Shadow DOM: your CSS and its CSS never meet. No globals.
 - Each page gets its own room, derived from `SHA-256(host + pathname)`. The query string and hash are ignored, so `?utm_source=…` doesn't split readers, and relays never see the URL in clear. This hash only names the room (anyone who knows a URL can compute it), so the widget computes it with the browser's WebCrypto and does not load pqbox.
 - If the scripts can't load (corporate network, blocker), nothing is shown.
-- Everything it runs comes from GitHub Pages (`Access-Control-Allow-Origin: *`), Trystero included: no third-party CDN, no fonts, no images. Its only other connections are to the Nostr relays and to the other readers.
+- Everything it runs comes from GitHub Pages (`Access-Control-Allow-Origin: *`), Trystero included: no third-party CDN, no fonts, no images. Its only other connections are to the [signaling relays and STUN servers](#third-parties) and to the other readers.
 - On a busy page it stays light: past 30 readers, the extra browsers leave the mesh and just show "30+ readers here". Every browser sorts the same peer IDs, so they all agree on who steps out without talking about it.
 
 ## How it works
 
-Browsers talk to each other directly over WebRTC. To find each other the first time they need signaling, and Trystero handles that through public Nostr relays. Once connected, every message goes browser to browser.
+Browsers talk to each other directly over WebRTC. To find each other the first time they need signaling, and Trystero handles that through public Nostr relays. To learn the public address they can be reached at, they ask public STUN servers. Once connected, every message goes browser to browser.
+
+### Third parties
+
+There is no server of ours, but the room, the widget and the demo on the landing page contact these, in every visitor's browser:
+
+| Who | What for | What they can see |
+|---|---|---|
+| GitHub Pages (`maxgfr.github.io`) | the files of the site and of the widget | the IP address and the page request |
+| Nostr relays: `schnorr.me`, `strfry.shock.network`, `nos.lol`, `purplerelay.com`, `relay.sigit.io` (`core/relays.js`) | introducing browsers to each other | the IP address, when it connects, a hash that names the room, and connection offers. The offers, which list IP addresses, are encrypted with a key derived from the room's name: a relay does not know the name of a room, but it can guess the one of a widget from the URL of its page |
+| STUN servers: `stun.l.google.com`, `stun1.l.google.com`, `stun2.l.google.com` (Google) and `stun.cloudflare.com` (Cloudflare), the defaults of Trystero | telling a browser its public address | the IP address, and that it prepares a WebRTC connection |
+
+None of them receives votes, questions, reactions or reading positions.
 
 ```
 core/       shared by the room and the widget
@@ -85,13 +97,18 @@ All rooms use the Trystero app ID `ephemeral-v1`, with prefixed room names (`roo
 |---|---|---|
 | `ask-id` | everyone → new peer | a fresh nonce, 32 hex characters |
 | `hello` | presenter → whoever asked | `{ pub, payload, sig }`, the payload being `{ v: 2, peerId, nonce, session, host, guest }` |
-| `state` | presenter → everyone | `{ payload, sig }`, the payload being `{ session, seq, poll, tally, questions }` |
+| `state` | presenter → everyone | `{ payload, sig }`, the payload being `{ session, seq, poll, tally, questions, more }` |
 | `react` | everyone → everyone | an emoji from the allow-list |
 | `vote` | audience → presenter | `{ pollId, option, voter }` |
+| `counted` | presenter → who voted | `{ pollId, option }`, once that vote is in the tally |
 | `ask` | audience → presenter | `{ id, text, voter }`, at most 200 characters |
 | `upvote` | audience → presenter | `{ questionId, voter }` |
 
-`voter` is optional. Once a peer has used a voter ID, the presenter refuses any other one from that peer, so switching IDs doesn't buy extra votes.
+`voter` is optional. A connection is one participant: once a peer has voted, asked or upvoted, with or without a voter ID, the presenter refuses any other ID from it, and leaving the ID out changes nothing. A phone that reconnects sends the same ID and stays the same participant.
+
+`counted` and `more` are additions: pages from before them ignore both. A phone on a new page, facing a presenter's page from before, shows its vote as not confirmed, although it is counted.
+
+A phone refuses a `state` payload over 64,000 characters. Past that, which takes about 200 long questions, the presenter sends the first questions of the list, and `more` is the number of those that only its own screen shows.
 
 The widget uses `react` and `pos` (a scroll ratio in [0, 1], sent at most once a second and only after a change of more than 2%).
 
@@ -102,7 +119,7 @@ The room's cryptography is [pqbox](https://github.com/maxgfr/pqbox), a post-quan
 - A peer ID is only what signaling announces, so it proves nothing. A phone sends every peer a fresh nonce, and the presenter answers with a signed `hello` naming that nonce, its peer ID, and the certificates (DTLS fingerprints) at both ends of the connection it was asked on (`host` and `guest`). The phone accepts it only if the key hashes to the room ID in the URL, the signature verifies, and all of these are what the phone itself sees. That peer becomes the presenter.
 - So a `hello` played again has the wrong nonce, and one passed along by a participant in the middle has the wrong certificates, even under the presenter's peer ID.
 - The certificates are read when the connection opens and cannot change after that. Where the browser tells which one the peer really showed (all but Firefox), it is compared too.
-- `state` is accepted only from the presenter, over that same connection, only with a valid signature, only with the `session` named in `hello`, and only with a `seq` higher than the last one. A forged state is dropped, and so is an older one. Votes and questions are sent over that connection only.
+- `state` is accepted only from the presenter, over that same connection, only with a valid signature, only with the `session` named in `hello`, and only with a `seq` higher than the last one on that connection. A forged state is dropped, and so is an older one. Votes and questions are sent over that connection only.
 - `session` is new each time the presenter's page loads: after a reload, a fresh `hello` starts the sequence over.
 - Pages loaded before this version sign another `hello` (`{ peerId, t }`), which is not trusted. A phone that receives one says that the presenter's page is out of date; reloading it is enough, as the room, its key and its link do not change. The other way around, a phone still on the old page shows "Presenter not found" until it is reloaded.
 - pqbox reads `pqbox-max` objects only: a key or signature of another suite, or a classical one, is refused.
@@ -120,7 +137,7 @@ These come with the approach. They are not bugs.
 - **Group size.** Trystero builds a full mesh: every peer connects to every other. Thirty people means 435 connections, and each phone keeps 29 of them. Fine for a meetup, a class or a meeting, wrong for a 500-person conference.
 - **Some connections fail.** Without a TURN server, symmetric NATs and some corporate, school and mobile networks block direct connections; expect around one person in ten to stay on "Connecting". `openRoom()` passes options through to Trystero, so `turnConfig` can be added, at the cost of a third-party server.
 - **IP addresses are visible to peers.** WebRTC exposes each peer's IP address to the others in the room. Only a forced TURN relay (`iceTransportPolicy: 'relay'`) hides them, again with a server.
-- **Public Nostr relays.** They are run by third parties and can be slow, saturated or gone. Trystero uses several at once; you can pin your own with `relayConfig: { urls: [...] }`.
+- **Public Nostr relays.** They are run by third parties and can be slow, saturated or gone. Trystero uses several at once; you can pin your own with `relayConfig: { urls: [...] }`. When none answers for 10 seconds, the presenter and the phones say so.
 - **Nothing persists.** When everyone leaves, it is gone. On a quiet site the widget is almost always alone, and stays hidden.
 - **Busy pages.** The widget caps its mesh at 30 readers, and the landing page's demo spreads visitors over 8 panes of at most 12 people each. A room has no cap: it is meant for a class or a meetup.
 - **Votes and reactions can be gamed.** Anyone can open the console and send reactions, or clear their storage, reconnect and vote again. The voter ID only stops accidental double votes, and rate limits slow abuse down; neither stops it. A vote that matters needs authentication, so a server.
@@ -129,7 +146,7 @@ These come with the approach. They are not bugs.
 
 ## Privacy
 
-There is no server, no cookie and no analytics. Room state lives in the presenter's browser; a phone in a room keeps its own votes and a random voter ID in `localStorage`; the widget stores nothing. But peers exchange IP addresses, which is personal data under the GDPR: the room and the landing page say so, and if you put the widget on a professional site, tell your readers too. This is not legal advice; have it checked if it matters for you.
+There is no server of ours, no cookie and no analytics. Room state lives in the presenter's browser; a phone in a room keeps its own votes and a random voter ID in `localStorage`; the widget stores nothing. But peers exchange IP addresses, and the [third parties](#third-parties) that connect them, Google and Cloudflare among them, see these too. An IP address is personal data under the GDPR: the room and the landing page say so, and if you put the widget on a professional site, tell your readers too. This is not legal advice; have it checked if it matters for you.
 
 The room's signing key sits in the presenter's IndexedDB as pqbox bytes. Unlike a WebCrypto key, it cannot be made non-extractable, and GitHub Pages serves every `maxgfr.github.io` project from one origin: a script from another project on that origin could read the key and speak for the room. Serving Ephemeral from its own domain removes that exposure.
 
@@ -146,7 +163,9 @@ node --test                   # unit tests (Node 22+)
 
 To test the widget from another origin locally, the server hosting `widget/` must send `Access-Control-Allow-Origin: *`, as GitHub Pages does.
 
-Browser checks live in `scripts/e2e`. `presenter.mjs` plays a participant who takes the presenter's peer ID and replays what it signed; it brings its own relay and reaches nothing outside the machine, so CI runs it. The others (two tabs, reactions, reading dots, the widget cap, a full room session with a reload, an attacker and the CSV export) use the real public relays, so they are not run in CI:
+`tests/room.test.js` runs the presenter's page and a phone against each other in Node, with a small DOM and a network that the test drives (`tests/pages.js`).
+
+Browser checks live in `scripts/e2e`. `presenter.mjs` reloads the presenter, cuts it from the relays, and plays a participant who takes the presenter's peer ID and replays what it signed; it brings its own relay and reaches nothing outside the machine, so CI runs it. The others (two tabs, reactions, reading dots, the widget cap, a full room session with a reload, an attacker and the CSV export) use the real public relays, so they are not run in CI:
 
 ```bash
 cd scripts/e2e && npm ci && npx playwright install chromium

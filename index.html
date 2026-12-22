@@ -102,7 +102,7 @@
         <text class="mech-label mech-label-soft" x="200" y="112" text-anchor="middle">introductions only</text>
       </svg>
       <figcaption>
-        Public Nostr relays only introduce browsers to each other, through <a href="https://github.com/dmotz/trystero">Trystero</a>. After that, every reaction, vote and question goes browser to browser. In a room, the presenter's browser holds a post-quantum key pair (ML-DSA-87 with ECDSA P-384, through <a href="https://github.com/maxgfr/pqbox">pqbox</a>): the room address is a hash of the public key and every poll and result is signed, so nobody else can speak for the room.
+        Public Nostr relays only introduce browsers to each other, through <a href="https://github.com/dmotz/trystero">Trystero</a>, and STUN servers from Google and Cloudflare tell each one its public address. After that, every reaction, vote and question goes browser to browser. In a room, the presenter's browser holds a post-quantum key pair (ML-DSA-87 with ECDSA P-384, through <a href="https://github.com/maxgfr/pqbox">pqbox</a>): the room address is a hash of the public key and every poll and result is signed, so nobody else can speak for the room.
       </figcaption>
     </figure>
   </section>
@@ -162,7 +162,7 @@
       <div><dt>Some connections fail</dt><dd>Without a TURN relay, strict NATs and some corporate, school or mobile networks block direct connections. Expect roughly one person in ten to stay on "Connecting".</dd></div>
       <div><dt>Nothing is kept</dt><dd>When everyone leaves, it is gone. On a quiet site the widget is mostly alone and stays hidden. The presenter's browser saves the room state locally so a reload doesn't wipe it.</dd></div>
       <div><dt>Votes can be gamed</dt><dd>Reactions and votes are anonymous. Someone determined can reconnect and vote again. Rate limits slow abuse down; they don't stop it. Don't use it for a vote that matters.</dd></div>
-      <div><dt>Relays belong to others</dt><dd>Signaling uses public Nostr relays run by third parties. Several are tried at once, but they can be slow or go away.</dd></div>
+      <div><dt>Relays belong to others</dt><dd>Connecting uses public Nostr relays and the STUN servers of Google and Cloudflare. They see visitors' IP addresses, never a vote or a question. Several are tried at once, but they can be slow or go away.</dd></div>
     </dl>
   </section>
 </main>
