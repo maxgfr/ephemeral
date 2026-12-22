@@ -4,8 +4,13 @@
 import { idbStore } from './db.js'
 import { stateKey } from './protocol.js'
 
+// Rejects with a RoomUnreadable when the browser does not say what it holds:
+// starting empty would then write over the polls and questions of the room.
 export async function loadRoom(roomId, rooms = idbStore('rooms'), legacy = globalThis.localStorage) {
-  const saved = await rooms.get(stateKey(roomId)).catch(() => undefined)
+  const read = () => rooms.get(stateKey(roomId))
+  const saved = await read().catch(read).catch(cause => {
+    throw Object.assign(new Error('the saved room could not be read', { cause }), { name: 'RoomUnreadable' })
+  })
   if (saved && typeof saved === 'object') return saved
   let old
   try {

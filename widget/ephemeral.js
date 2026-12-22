@@ -11,7 +11,10 @@
   const SELECTOR = 'script[src*="widget/ephemeral.js"]:not([data-ephemeral-ready])'
   const tag = document.currentScript?.src ? document.currentScript : document.querySelector(SELECTOR)
   if (!tag || tag.dataset.ephemeralReady) return
+  // One widget per page, whatever the number of tags.
+  const running = document.querySelector('script[data-ephemeral-ready], ephemeral-widget')
   tag.dataset.ephemeralReady = 'true'
+  if (running) return
 
   const POSITIONS = ['bottom-right', 'bottom-left', 'top-right', 'top-left']
   const MAX_PEERS = 30

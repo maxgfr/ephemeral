@@ -7,10 +7,11 @@
 // phone keeps in localStorage when it sends one, otherwise the peerId. That
 // way a reload (new peerId) replaces a vote instead of adding one.
 
-import { MAX_QUESTIONS } from './validate.js'
+import { MAX_PAYLOAD, MAX_QUESTIONS } from './validate.js'
 
 const MAX_PER_PEER = 10
-const MAX_HISTORY = 50
+// Room for what the presenter's page adds to a snapshot (session, `more`).
+const ENVELOPE = 200
 
 export function createStore(saved = {}) {
   const ok = v => (Array.isArray(v) ? v : [])
@@ -18,8 +19,8 @@ export function createStore(saved = {}) {
   let pollCount = Number.isInteger(saved.pollCount) ? saved.pollCount : 0
   let poll = saved.poll && Array.isArray(saved.poll.options) ? { ...saved.poll } : null
   const votes = new Map(ok(saved.votes)) // participant -> option, current poll only
-  const history = ok(saved.history).slice(-MAX_HISTORY) // finished polls
-  const peerVoter = new Map() // peerId -> voter id, fixed once seen
+  const history = [...ok(saved.history)] // finished polls, all of them: the CSV lists every poll
+  const peerVoter = new Map() // connected peerId -> its participant key, fixed once seen
   const questions = new Map()
   for (const q of ok(saved.questions)) {
     if (q && typeof q.id === 'string') questions.set(q.id, { ...q, upvoters: new Set(ok(q.upvoters)) })
@@ -34,18 +35,22 @@ export function createStore(saved = {}) {
   const archive = () => {
     if (!poll) return
     history.push({ id: poll.id, question: poll.question, options: [...poll.options], tally: tallyOf(poll) })
-    if (history.length > MAX_HISTORY) history.shift()
   }
 
   return {
     // The key a participant's votes, questions and upvotes are filed under.
-    // Returns null when a peer tries to switch voter ids mid-session.
+    // One per connection: returns null when a peer comes up with another voter
+    // id, and leaving it out later changes nothing.
     identify(peerId, voter) {
-      if (!voter) return peerId
-      const bound = peerVoter.get(peerId)
-      if (bound && bound !== voter) return null
-      peerVoter.set(peerId, voter)
-      return voter
+      const who = peerVoter.get(peerId) ?? voter ?? peerId
+      if (voter && voter !== who) return null
+      peerVoter.set(peerId, who)
+      return who
+    },
+    // Once a peer left. Whoever comes back under its peer ID, which anyone can
+    // announce, then speaks for itself: nobody gets locked out in advance.
+    forget(peerId) {
+      peerVoter.delete(peerId)
     },
 
     openPoll(question, options) {
@@ -75,6 +80,11 @@ export function createStore(saved = {}) {
       if (votes.get(who) === option) return false
       votes.set(who, option)
       return true
+    },
+
+    // Whether this very vote is in the tally.
+    counted(who, { pollId, option }) {
+      return poll?.id === pollId && votes.get(who) === option
     },
 
     tally() {
@@ -110,14 +120,23 @@ export function createStore(saved = {}) {
       questions.clear()
     },
 
-    // What the audience sees. Increments seq; never includes peer IDs.
+    // What the audience sees. Increments seq; never includes peer IDs. Phones
+    // refuse a state over MAX_PAYLOAD: past it, the last questions of the list
+    // stay on the presenter's screen, and `more` says how many.
     snapshot() {
       seq += 1
       const list = [...questions.values()]
         .filter(q => !q.hidden)
         .sort((a, b) => a.answered - b.answered || b.upvoters.size - a.upvoters.size || a.at - b.at)
         .map(q => ({ id: q.id, text: q.text, votes: q.upvoters.size, answered: q.answered }))
-      return { seq, poll: poll && { ...poll }, tally: this.tally(), questions: list }
+      const state = { seq, poll: poll && { ...poll }, tally: this.tally(), questions: [] }
+      let room = MAX_PAYLOAD - ENVELOPE - JSON.stringify(state).length
+      for (const q of list) {
+        room -= JSON.stringify(q).length + 1
+        if (room < 0) return { ...state, more: list.length - state.questions.length }
+        state.questions.push(q)
+      }
+      return state
     },
 
     // Host-only view, hidden questions included (for moderation).

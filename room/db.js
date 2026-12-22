@@ -33,6 +33,7 @@ export function idbStore(name) {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(name, mode)
       const req = work(tx.objectStore(name))
+      if (mode === 'readwrite') tx.commit?.() // now: the page may be about to reload
       tx.oncomplete = () => resolve(req.result)
       tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('IndexedDB request failed'))
     })

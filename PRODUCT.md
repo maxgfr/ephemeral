@@ -23,7 +23,7 @@ Make a group of people on the same page or in the same room feel each other's pr
 
 ## Positioning
 
-There is no backend at all. Browsers connect directly over WebRTC; public Nostr relays (via Trystero) only introduce peers. Nothing is stored anywhere once everyone leaves. The presenter's authority comes from a key pair in their browser: the room ID is derived from the public key and every host decision is signed, so a participant cannot fake a poll from the console.
+There is no backend at all. Browsers connect directly over WebRTC; public Nostr relays (via Trystero) only introduce peers, and public STUN servers (Google, Cloudflare) tell them their address. Nothing is stored anywhere once everyone leaves. The presenter's authority comes from a key pair in their browser: the room ID is derived from the public key and every host decision is signed, so a participant cannot fake a poll from the console.
 
 ## Operating Context
 
