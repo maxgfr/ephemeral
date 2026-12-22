@@ -99,8 +99,9 @@ The widget uses `react` and `pos` (a scroll ratio in [0, 1], sent at most once a
 The room's cryptography is [pqbox](https://github.com/maxgfr/pqbox), a post-quantum crypto toolkit, in its default suite `pqbox-max`. The presenter's browser generates a composite signing key pair, ML-DSA-87 (FIPS 204) + ECDSA P-384: a signature verifies only if both halves do, so forging one means breaking both, a quantum computer included. The room ID is the first 32 hex characters (128 bits) of `SHA3-256(public key)`, so the URL itself commits to the key.
 
 - `hello` is signed and bound to the presenter's peer ID. A phone accepts it only if the key hashes to the room ID in the URL, the signature verifies, and the signed peer ID is the sender's. That peer becomes the presenter.
-- `state` is accepted only from that peer, only with a valid signature, and only with a `seq` higher than the last one. A replayed or forged state is dropped.
+- `state` is accepted only from that peer, only with a valid signature, and only with a `seq` higher than the last one. A forged state is dropped, and so is one replayed within the same sequence.
 - When the presenter reloads, a fresh signed `hello` resets the sequence.
+- The peer ID in `hello` is the one signaling announces, not something the connection proves. A participant with a modified client who takes the presenter's peer ID can relay that `hello`: they still cannot forge a state, but they can see, hold back or change what a phone sends to the presenter, or show it an older signed state.
 - pqbox reads `pqbox-max` objects only: a key or signature of another suite, or a classical one, is refused.
 
 A public key is 2,695 bytes and a signature 4,729, so a `hello` is about 15 KB of hex and a `state` carries about 9.5 KB of signature on top of its payload; Trystero splits them into chunks. pqbox runs as WebAssembly, embedded in `vendor/pqbox.js` (about 650 KB, 260 KB gzipped) and initialized synchronously on import: no `.wasm` file is fetched, so it works from any static host. The room page loads it only when a room opens; the widget never does.
