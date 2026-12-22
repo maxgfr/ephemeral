@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createStore } from '../room/store.js'
+import { validAsk, validSigned, validState } from '../room/validate.js'
 
 test('one vote per peer, and a revote replaces the previous one', () => {
   const s = createStore()
@@ -136,4 +137,43 @@ test('an empty poll replaced by another is still recorded', () => {
   s.openPoll('Nobody voted', ['a', 'b'])
   s.openPoll('Next', ['c', 'd'])
   assert.deepEqual(s.history().map(p => p.question), ['Nobody voted'])
+})
+
+test('one identity per connection, with or without the voter id', () => {
+  const s = createStore()
+  assert.equal(s.identify('p1', 'voterA'), 'voterA')
+  assert.equal(s.identify('p1', undefined), 'voterA')
+  assert.equal(s.identify('p2', undefined), 'p2')
+  assert.equal(s.identify('p2', 'voterB'), null)
+  s.forget('p1')
+  assert.equal(s.identify('p1', 'voterC'), 'voterC')
+})
+
+test('every finished poll stays in the history, after a reload too', () => {
+  let s = createStore()
+  for (let i = 1; i <= 60; i++) s.openPoll(`Poll ${i}`, ['a', 'b'])
+  s.clearPoll()
+  s = createStore(JSON.parse(JSON.stringify(s.toJSON())))
+  assert.deepEqual(s.history().map(p => p.question), Array.from({ length: 60 }, (_, i) => `Poll ${i + 1}`))
+})
+
+test('a snapshot of the largest accepted inputs is one that phones accept', () => {
+  for (const char of ['"', '\\', '\ud800', 'é', 'a']) {
+    const s = createStore()
+    s.openPoll(char.repeat(200), Array(4).fill(char.repeat(80)))
+    let accepted = 0
+    for (let i = 0; i < 200; i++) {
+      const q = validAsk({ id: `${i}`.padStart(32, 'x'), text: char.repeat(200) })
+      accepted += s.ask(`v${i % 20}`, q)
+    }
+    assert.equal(accepted, 200)
+    const { questions, more = 0, ...rest } = s.snapshot()
+    const payload = JSON.stringify({ session: 'f'.repeat(32), ...rest, questions, more })
+    assert.ok(validSigned({ payload, sig: 'ab' }), `${payload.length} characters`)
+    assert.ok(validState(JSON.parse(payload)))
+    assert.equal(questions.length + more, 200)
+    assert.equal(s.allQuestions().length, 200)
+    // Cut only when needed, and not more than needed.
+    if (more) assert.ok(payload.length + JSON.stringify(questions[0]).length > 63_700, `${payload.length} characters`)
+  }
 })

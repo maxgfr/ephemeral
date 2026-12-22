@@ -4,7 +4,8 @@
 export const MAX_TEXT = 200
 export const MAX_OPTION = 80
 export const MAX_QUESTIONS = 200
-const MAX_PAYLOAD = 64_000
+// Phones drop a longer state unread, so the presenter keeps it below that.
+export const MAX_PAYLOAD = 64_000
 // A pqbox-max signature is 4,729 bytes, so 9,458 hex chars (room/identity.js
 // checks the exact length).
 const MAX_SIG = 10_000
@@ -69,6 +70,7 @@ export function validState(s) {
   if (!isObj(s) || !isCount(s.seq) || !validPoll(s.poll)) return null
   if (!Array.isArray(s.tally) || !s.tally.every(isCount)) return null
   if (s.poll && s.tally.length !== s.poll.options.length) return null
+  if (s.more !== undefined && !isCount(s.more)) return null
   if (!Array.isArray(s.questions) || s.questions.length > MAX_QUESTIONS || !s.questions.every(validQuestion)) return null
   return s
 }
