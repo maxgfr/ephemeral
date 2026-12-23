@@ -27,6 +27,7 @@ async function presenter(peerId = 'host') {
     await settle()
   }
   page.bars = () => page.$$('.bar-count').map(e => e.textContent)
+  page.pollId = () => disk.stores.rooms.get(`ephemeral-state-${roomId}`).poll.id
   return page
 }
 
@@ -106,8 +107,29 @@ test('a vote that could not be sent is not kept', async () => {
   guest.option(1).click()
   await advance(1000)
   assert.equal(guest.option(0).attributes.get('aria-pressed'), 'true')
-  assert.deepEqual(saved().votes, { p1: 0 })
-  assert.deepEqual(saved().counted, { p1: 0 })
+  assert.deepEqual(saved().votes, { [host.pollId()]: 0 })
+  assert.deepEqual(saved().counted, { [host.pollId()]: 0 })
+})
+
+test('a phone does not take a new poll for one that the presenter lost', async () => {
+  const [host, guest] = [await presenter(), await phone()]
+  connect(host, guest)
+  await advance(500)
+  disk.failing.put = Infinity // the browser refuses to save, and the page reloads
+  await host.openPoll('Ready?', 'Yes', 'No')
+  await advance(500)
+  guest.option(0).click()
+  await advance(1000)
+  assert.match(guest.note(), /^Vote counted/)
+  disconnect(host, guest)
+  disk.failing.put = 0
+
+  const reloaded = await presenter('host2')
+  connect(reloaded, guest)
+  await reloaded.openPoll('Ready?', 'Yes', 'No')
+  await advance(500)
+  assert.deepEqual(reloaded.bars(), ['0 · 0%', '0 · 0%'])
+  assert.equal(guest.note(), 'Tap an option to vote.')
 })
 
 test('a question that could not be sent is given back', async () => {
@@ -191,9 +213,10 @@ test('one participant, one vote: also when the voter ID comes and goes', async (
   connect(host, guest)
   await host.openPoll('Ready?', 'Yes', 'No')
   await advance(500)
-  host.receive('vote', { pollId: 'p1', option: 0, voter: 'abc' }, 'phone')
-  host.receive('vote', { pollId: 'p1', option: 0 }, 'phone')
-  host.receive('vote', { pollId: 'p1', option: 0, voter: 'def' }, 'phone')
+  const pollId = host.pollId()
+  host.receive('vote', { pollId, option: 0, voter: 'abc' }, 'phone')
+  host.receive('vote', { pollId, option: 0 }, 'phone')
+  host.receive('vote', { pollId, option: 0, voter: 'def' }, 'phone')
   await settle()
   assert.deepEqual(host.bars(), ['1 · 100%', '0 · 0%'])
 })
@@ -202,7 +225,7 @@ test('nobody can lock a phone out by using its peer ID first', async () => {
   const [host, mallory, guest] = [await presenter(), await phone('phone'), await phone('phone')]
   await host.openPoll('Ready?', 'Yes', 'No')
   connect(host, mallory)
-  host.receive('vote', { pollId: 'p1', option: 0, voter: 'mallory' }, 'phone')
+  host.receive('vote', { pollId: host.pollId(), option: 0, voter: 'mallory' }, 'phone')
   await settle()
   disconnect(host, mallory)
   connect(host, guest)
@@ -335,7 +358,7 @@ test('what is under a finger stays there until the finger leaves', async () => {
   await advance(500)
   const option = guest.option(1)
   finger('pointerdown', option)
-  host.receive('vote', { pollId: 'p1', option: 0, voter: 'other' }, 'other')
+  host.receive('vote', { pollId: host.pollId(), option: 0, voter: 'other' }, 'other')
   await advance(500)
   assert.equal(guest.option(1), option, 'the option was replaced under the finger')
   finger('pointerup', option)
