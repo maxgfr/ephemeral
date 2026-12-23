@@ -5,7 +5,7 @@ import { h } from './dom.js'
 import { icons } from './icons.js'
 import { holdRoom } from './lock.js'
 import { roomIdIn } from './protocol.js'
-import { forgetRoom, recentRooms } from './saved.js'
+import { deleteRoom, recentRooms } from './saved.js'
 
 const app = document.getElementById('app')
 
@@ -54,17 +54,16 @@ function roomList(rooms) {
           class: 'chip-btn', type: 'button', 'aria-label': `Delete the room “${room.title}”`,
           onclick: async () => {
             if (!confirm('Delete this room, its polls and its questions from this browser? Its link stops working. This cannot be undone.')) return
-            // A tab that presents it would save it again.
-            if (!(await holdRoom(room.roomId, { wait: 300 }))) {
-              note.textContent = 'This room is open in another tab. Close that tab first.'
-              return
-            }
-            const gone = await forgetRoom(room.roomId)
-            if (gone) {
+            const outcome = await deleteRoom(room.roomId)
+            if (outcome === 'deleted') {
               row.remove()
               note.focus() // not on the button that went away
             }
-            note.textContent = gone ? 'Room deleted.' : 'The browser did not delete this room. Try again.'
+            note.textContent = {
+              deleted: 'Room deleted.',
+              open: 'This room is open in another tab. Close that tab first.',
+              refused: 'The browser did not delete this room. Try again.',
+            }[outcome]
           },
         }, 'Delete'))
       return row

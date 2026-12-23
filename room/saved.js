@@ -2,6 +2,7 @@
 // gives them back. Earlier versions kept them in localStorage under the same
 // key: that copy is moved over once, then removed (it is this app's own).
 import { idbStore } from './db.js'
+import { holdRoom } from './lock.js'
 import { hostKeyName, stateKey } from './protocol.js'
 
 // Rejects with a RoomUnreadable when the browser does not say what it holds:
@@ -62,4 +63,14 @@ export async function forgetRoom(roomId, rooms = idbStore('rooms'), keys = idbSt
   } catch {
     return false
   }
+}
+
+// Erases a room unless a tab presents it, which would save it again. Lets go
+// of it whatever happens: a second try must not find the first one's lock.
+export async function deleteRoom(roomId, { locks, rooms, keys } = {}) {
+  const lock = await holdRoom(roomId, { locks, wait: 300 })
+  if (!lock) return 'open'
+  const gone = await forgetRoom(roomId, rooms, keys)
+  lock.release()
+  return gone ? 'deleted' : 'refused'
 }
