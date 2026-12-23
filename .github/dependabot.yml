@@ -10,6 +10,14 @@ updates:
       interval: daily
     cooldown:
       default-days: 3
+    ignore:
+      # trystero 0.26 and 0.27 each changed the wire protocol: a phone on the new
+      # version never meets a presenter whose page was opened before the change,
+      # and pages already open cannot say why. 0.27 also gives every browser a
+      # user ID kept between visits, unless told not to. Moving past 0.25 is a
+      # planned change of core/mesh.js and of what the room says, not a bump.
+      - dependency-name: trystero
+        versions: ['>=0.26.0']
     groups:
       vendored:
         patterns: ["*"]
