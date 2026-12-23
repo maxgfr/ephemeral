@@ -120,7 +120,7 @@ Author: Kazuhiko Arase
 Source: https://github.com/kazuhikoarase/qrcode-generator.git
 ```
 
-## pqbox@1.4.0
+## pqbox@1.4.2
 
 ```
 MIT License
