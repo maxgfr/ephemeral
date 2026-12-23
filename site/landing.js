@@ -154,7 +154,8 @@ const custom = document.getElementById('custom-emoji')
 const copyBtn = document.getElementById('copy')
 const widgetUrl = new URL('widget/ephemeral.js', location.href).href
 
-function renderChips() {
+function renderChips(note = '') {
+  const focused = chips.contains(document.activeElement) ? document.activeElement.textContent : null
   const all = [...CANDIDATES, ...selected.filter(e => !CANDIDATES.includes(e))]
   chips.replaceChildren(
     ...all.map(e => {
@@ -168,30 +169,43 @@ function renderChips() {
       return b
     }),
   )
-  emojiCount.textContent = `${selected.length} of ${MAX}`
+  emojiCount.textContent = `${selected.length} of ${MAX}${note}`
+  if (focused) [...chips.children].find(b => b.textContent === focused)?.focus()
 }
+
+const FULL = ', remove one to add another'
 
 function toggle(e) {
   const i = selected.indexOf(e)
+  let note = ''
   if (i >= 0) {
     if (selected.length > 1) selected.splice(i, 1)
+    else note = ', keep at least one'
   } else if (selected.length < MAX) {
     selected.push(e)
+  } else {
+    note = FULL
   }
-  renderChips()
+  renderChips(note)
   renderSnippet()
 }
 
+function addCustom() {
+  if (!custom.value) return
+  // splitEmojis falls back to the defaults on junk input; keep only what was typed.
+  const typed = splitEmojis(custom.value).filter(e => custom.value.includes(e) && !selected.includes(e))
+  selected.push(...typed.splice(0, MAX - selected.length))
+  custom.value = typed.join('') // what did not fit
+  renderChips(typed.length ? FULL : '')
+  renderSnippet()
+}
 custom.addEventListener('keydown', ev => {
   if (ev.key !== 'Enter') return
   ev.preventDefault()
-  // splitEmojis falls back to the defaults on junk input; keep only what was typed.
-  const typed = splitEmojis(custom.value).filter(e => custom.value.includes(e))
-  for (const e of typed) if (!selected.includes(e) && selected.length < MAX) selected.push(e)
-  custom.value = ''
-  renderChips()
-  renderSnippet()
+  addCustom()
 })
+// Also on leaving the field: many phone keyboards for emoji have no Enter key.
+custom.addEventListener('change', addCustom)
 
 function renderSnippet() {
   const position = builder.elements.position.value
