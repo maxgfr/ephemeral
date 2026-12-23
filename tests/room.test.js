@@ -250,6 +250,16 @@ test('a change is on disk right away, not at the next broadcast', async () => {
   assert.equal((await presenter()).$('.poll-question').textContent, 'Second?')
 })
 
+test('a connection to the disk that the browser closed is opened again', async () => {
+  const host = await presenter()
+  await host.openPoll('First?', 'a', 'b')
+  disk.closed++
+  await host.openPoll('Second?', 'c', 'd')
+  assert.equal(host.status(), 'Waiting for the first person to join.')
+  await host.openPoll('Third?', 'e', 'f')
+  assert.equal((await presenter()).$('.poll-question').textContent, 'Third?')
+})
+
 test('a room that cannot be read is left alone', async () => {
   await (await presenter()).openPoll('Keep me', 'a', 'b')
   await advance(500)
