@@ -27,7 +27,12 @@
     '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="13" r="8"/><path d="M8 15.5c1.6 1.6 4.4 1.6 6 0"/><path d="M8.5 10.5h.01M13.5 10.5h.01"/><path d="M19 2v6M16 5h6"/></svg>'
 
   const CSS = `
-    :host { all: initial; }
+    /* !important: a page's own "body > *" rules beat :host otherwise. The host
+       carries the z-index: fixed, it is a stacking context of its own. */
+    :host {
+      all: initial !important; direction: ltr !important; position: fixed !important;
+      width: 0 !important; height: 0 !important; z-index: 99990 !important;
+    }
     * { box-sizing: border-box; }
     .root {
       --glass: oklch(0.2 0.03 252 / 0.84);
@@ -64,17 +69,17 @@
     }
     .dock {
       position: fixed; z-index: 99991; display: flex; align-items: center; gap: 6px;
-      flex-direction: row-reverse;
+      flex-flow: row-reverse wrap-reverse; max-width: calc(100% - 32px); pointer-events: none;
       opacity: 0; transform: translateY(6px);
       transition: opacity 400ms var(--ease), transform 400ms var(--ease);
     }
     .dock.ready { opacity: 1; transform: none; }
-    .bottom-right { right: 16px; bottom: 16px; }
-    .bottom-left { left: 16px; bottom: 16px; flex-direction: row; }
-    .top-right { right: 16px; top: 16px; }
-    .top-left { left: 16px; top: 16px; flex-direction: row; }
+    .bottom-right { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+    .bottom-left { left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); flex-direction: row; }
+    .top-right { right: 16px; top: 16px; flex-wrap: wrap; }
+    .top-left { left: 16px; top: 16px; flex-flow: row wrap; }
     .pill {
-      display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px;
+      pointer-events: auto; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px;
       border-radius: 999px; background: var(--glass); color: var(--ink);
       box-shadow: inset 0 0 0 1px var(--line), 0 6px 20px -8px oklch(0.1 0.02 254 / 0.45);
       -webkit-backdrop-filter: blur(12px) saturate(1.2); backdrop-filter: blur(12px) saturate(1.2);
@@ -96,7 +101,7 @@
     }
     .toggle[aria-expanded='true'] svg { transform: rotate(-12deg) scale(0.92); }
     .toggle:hover { color: var(--amber); }
-    .tray { padding: 0 4px; gap: 0; }
+    .tray { padding: 0 4px; gap: 0; flex-wrap: wrap; height: auto; min-height: 36px; border-radius: 22px; }
     .tray button {
       width: 34px; height: 34px; border-radius: 50%; background: transparent;
       font-size: 19px; line-height: 1; display: grid; place-items: center;
@@ -104,6 +109,12 @@
     }
     .tray button:hover { background: var(--line); transform: translateY(-2px); }
     .tray button:active { transform: scale(0.9); }
+    @media (pointer: coarse) {
+      .pill { height: 44px; }
+      .toggle { width: 44px; }
+      .tray { height: auto; }
+      .tray button { width: 44px; height: 44px; }
+    }
     button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
     @media (prefers-reduced-motion: reduce) {
       .dock, .reader, .toggle svg, .tray button { transition: none; }
@@ -129,8 +140,7 @@
 
     const host = document.createElement('ephemeral-widget')
     const shadow = host.attachShadow({ mode: 'open' })
-    shadow.innerHTML = `<style>${CSS}</style>
-      <div class="root">
+    shadow.innerHTML = `<div class="root">
         <div class="layer"></div>
         <div class="margin"></div>
         <div class="dock ${position}">
@@ -141,6 +151,16 @@
           <div class="pill tray" role="group" aria-label="Reactions" hidden></div>
         </div>
       </div>`
+    try {
+      // Not a <style>: a page whose policy has a strict style-src blocks those.
+      const sheet = new CSSStyleSheet()
+      sheet.replaceSync(CSS)
+      shadow.adoptedStyleSheets = [sheet]
+    } catch {
+      const style = document.createElement('style')
+      style.textContent = CSS
+      shadow.prepend(style)
+    }
     const $ = s => shadow.querySelector(s)
     const layer = $('.layer')
     const count = $('.count')
