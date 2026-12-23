@@ -69,8 +69,8 @@ function check(name, ok, detail = '') {
 }
 
 /** A page of its own profile; `patch` rewrites a file it loads, like a modified client. */
-async function page(patch) {
-  const ctx = await browser.newContext()
+async function page(patch, options) {
+  const ctx = await browser.newContext(options)
   await ctx.routeWebSocket(/^wss:/, relay)
   if (patch) {
     await ctx.route(`**${patch.path}`, async route => {
@@ -189,6 +189,106 @@ try {
   check('nothing is sent to them', (await mallory.evaluate(() => window.seen.votes.length)) === 0)
   await mallory.context().close()
   await victim.context().close()
+
+  /* ---------- A small phone, a link that a chat app altered ---------- */
+  const PHONE = { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }
+  // Against 360, not innerWidth: a page too wide makes that one grow with it.
+  const rightEdge = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth,
+    ...[...document.querySelectorAll('body *')].filter(e => !e.closest('.float-layer, .visually-hidden, svg')).map(e => Math.floor(e.getBoundingClientRect().right))))
+  const desk = await page(null, PHONE)
+  await desk.goto(`${BASE}/room/`)
+  await desk.waitForSelector('.gate h1')
+  check('the first screen fits a small phone', (await rightEdge(desk)) <= 360, String(await rightEdge(desk)))
+  await desk.goto(`${BASE}/room/#new`)
+  await desk.waitForFunction(() => /^#[0-9a-f]{32}$/.test(location.hash) && document.querySelector('.stage'))
+  const deskUrl = desk.url()
+  const deskId = new URL(deskUrl).hash.slice(1)
+  const guest = await page(null, PHONE)
+  await guest.goto(`${BASE}/room/#${deskId.toUpperCase()}%E2%80%8B.`)
+  check('a link with something glued to it opens the room', await isLive(guest))
+  check('and is cleaned', guest.url() === deskUrl, guest.url())
+
+  await desk.click('#poll-q')
+  await desk.keyboard.type('Fast or ')
+  await guest.click('#tab-q')
+  await guest.fill('#ask-text', `Can you zoom in? ${'W'.repeat(80)}`)
+  await guest.click('.ask button[type=submit]')
+  await desk.waitForSelector('.stage .question', { timeout: 10_000 })
+  await desk.keyboard.type('quite fast?')
+  check('a question that comes in leaves the presenter typing', (await desk.inputValue('#poll-q')) === 'Fast or quite fast?', await desk.inputValue('#poll-q'))
+  await desk.fill('#poll-q', 'W'.repeat(80))
+  await desk.fill('input[name=option0]', 'W'.repeat(50))
+  await desk.fill('input[name=option1]', 'No')
+  await desk.click('.poll-form button[type=submit]')
+  await guest.click('#tab-poll')
+  await guest.click('.option >> nth=0', { timeout: 10_000 })
+  await says(guest, '.poll-meta', 'Vote counted', 10_000)
+  check('the presenter’s screen fits a small phone', (await rightEdge(desk)) <= 360, String(await rightEdge(desk)))
+  check('so does the room', (await rightEdge(guest)) <= 360, String(await rightEdge(guest)))
+  await guest.context().close()
+
+  /* ---------- Two tabs of one presenter ---------- */
+  const twin = await desk.context().newPage()
+  await twin.goto(deskUrl)
+  check('a second tab does not present the same room', await says(twin, 'h1', 'in another tab'))
+  check('the first one goes on', (await desk.$('.stage')) !== null)
+  await twin.click('.gate-actions .btn')
+  check('unless asked to, with all there is in it', await says(twin, '.question-text', 'Can you zoom in?'))
+  check('and then the first one stops', await says(desk, 'h1', 'in another tab'))
+
+  /* ---------- The tab is closed, and with it the link ---------- */
+  await twin.close()
+  await desk.goto(`${BASE}/room/`)
+  check('a closed room is listed', await says(desk, '.rooms a', 'W'.repeat(80), 10_000))
+  check('its list fits a small phone', (await rightEdge(desk)) <= 360, String(await rightEdge(desk)))
+  await desk.click('.rooms a')
+  check('and opens again', await says(desk, '.poll-question', 'W'.repeat(80)))
+  await desk.goto(`${BASE}/room/`)
+  desk.on('dialog', d => d.accept())
+  await desk.click('.rooms .chip-btn')
+  check('it can be deleted', await says(desk, '.rooms [role=status]', 'Room deleted.', 10_000))
+  await desk.reload()
+  await desk.waitForSelector('.gate h1')
+  check('for good', (await desk.$('.rooms')) === null)
+  await desk.context().close()
+
+  /* ---------- The widget on a page whose styles and policy are not made for it ---------- */
+  const reader = async () => {
+    const p = await page(null, PHONE)
+    await p.route('**/article.html', route => route.fulfill({
+      contentType: 'text/html',
+      headers: { 'content-security-policy': "style-src 'nonce-article'" },
+      body: `<!doctype html><meta name="viewport" content="width=device-width"><title>Article</title>
+        <style nonce="article">
+          body { display: grid; gap: 40px; margin: 0; }
+          body > * { display: block; position: relative; z-index: 1; opacity: 0.2; width: 100%; padding: 30px; transform: translateX(60px); }
+        </style>
+        <script src="/widget/ephemeral.js" defer></script>`,
+    }))
+    await p.goto(`${BASE}/article.html`)
+    return p
+  }
+  const [reading, other] = [await reader(), await reader()]
+  const met = await reading.waitForFunction(() => document.querySelector('ephemeral-widget')?.shadowRoot.querySelector('.count').hidden === false, null, { timeout: 30_000 }).then(() => true, () => false)
+  check('two readers of a page see each other', met)
+  await reading.click('.toggle')
+  const seen = await reading.evaluate(() => {
+    const host = document.querySelector('ephemeral-widget')
+    const boxes = [...host.shadowRoot.querySelectorAll('.pill, .tray button')].map(e => e.getBoundingClientRect())
+    const last = boxes.at(-1)
+    return {
+      left: Math.min(...boxes.map(b => b.left)),
+      right: Math.max(...boxes.map(b => b.right)),
+      bottom: Math.max(...boxes.map(b => b.bottom)),
+      opacity: getComputedStyle(host).opacity,
+      reachable: document.elementFromPoint(last.x + last.width / 2, last.y + last.height / 2) === host,
+      round: getComputedStyle(host.shadowRoot.querySelector('.toggle')).borderRadius,
+    }
+  })
+  check('the widget keeps its styles, its corner and its place on the screen',
+    seen.left >= 0 && seen.right <= 344 && seen.bottom <= 724 && seen.opacity === '1' && seen.reachable && seen.round === '999px', JSON.stringify(seen))
+  await reading.context().close()
+  await other.context().close()
 
   /* ---------- No relay answers ---------- */
   const lone = await browser.newContext()

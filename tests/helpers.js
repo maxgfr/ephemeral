@@ -17,6 +17,7 @@ export const memoryStore = () => {
     get: async k => m.get(k),
     set: async (k, v) => void m.set(k, v),
     delete: async k => void m.delete(k),
+    entries: async () => [...m],
   }
 }
 

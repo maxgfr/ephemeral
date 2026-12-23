@@ -10,6 +10,15 @@ function cell(value) {
   return /[",\n\r]/.test(s) || s.startsWith("'") ? `"${s.replace(/"/g, '""')}"` : s
 }
 
+// The file: spreadsheets read UTF-8, accents and emoji only after a byte order mark.
+export const csvFile = results => `\ufeff${toCsv(results)}`
+
+// Named after the day here, not in UTC: an evening talk is not tomorrow's.
+export function csvName(roomId, date = new Date()) {
+  const two = n => String(n).padStart(2, '0')
+  return `ephemeral-${roomId}-${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}.csv`
+}
+
 export function toCsv({ polls = [], questions = [] }) {
   const rows = [HEADER]
   for (const p of polls) {

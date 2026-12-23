@@ -122,6 +122,7 @@ class Element extends Node {
   focus() {
     document.activeElement = this
   }
+  select() {}
   addEventListener(type, f) {
     ;(this.listeners[type] ??= []).push(f)
   }

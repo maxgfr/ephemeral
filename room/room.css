@@ -128,6 +128,48 @@
   margin-top: var(--s-6);
 }
 
+.rooms {
+  max-width: 40rem;
+  margin-top: var(--s-7);
+}
+
+.rooms h2 {
+  margin: 0 0 var(--s-2);
+  font-size: var(--step-1);
+  font-weight: 650;
+}
+
+.rooms ul {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--s-3);
+}
+
+.rooms li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--s-4);
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.rooms a {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rooms-meta {
+  grid-row: 2;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.rooms .chip-btn {
+  grid-area: 1 / 2 / span 2;
+  color: var(--ink-soft);
+}
+
 /* ---------- Presenter stage ---------- */
 
 .stage {
@@ -276,6 +318,17 @@
   color: var(--live);
 }
 
+.link-note {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+/* Not display: none, or a screen reader misses what it says next */
+.link-note:empty {
+  margin-top: calc(-1 * var(--s-4));
+}
+
 .count {
   display: flex;
   flex-direction: column;
@@ -360,6 +413,7 @@
   font: 650 clamp(1.6rem, 2.7vw, 3.25rem) / 1.12 var(--font-display);
   letter-spacing: -0.025em;
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .bars {
@@ -380,6 +434,7 @@
 
 .bar-label {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .bar-count {
@@ -506,7 +561,17 @@
 }
 
 /* Presentation mode (F): content only */
-.stage[data-present='true'] :is(.tools, .host-status, .poll-form, .panel-actions, .question-actions) {
+.stage[data-present='true'] :is(.host-status, .poll-form, .panel-actions, .question-actions),
+.stage[data-present='true']:not([data-windowed]) .tools {
+  display: none;
+}
+
+/* No full screen on this device: the only way out of this mode stays */
+.stage[data-windowed] .tools {
+  margin-left: auto;
+}
+
+.stage[data-windowed] .tool:not([data-exit]) {
   display: none;
 }
 
@@ -540,6 +605,19 @@
 
   .panel-questions {
     max-height: none;
+  }
+}
+
+/* The tools take a line of their own: they are wider than what the name leaves */
+@media (max-width: 40rem) {
+  .stage-bar {
+    flex-wrap: wrap;
+    gap: var(--s-2) var(--s-4);
+  }
+
+  .host-status {
+    order: 1;
+    flex-basis: 100%;
   }
 }
 
@@ -750,6 +828,11 @@
   cursor: default;
 }
 
+.option-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .option-mine {
   margin-left: var(--s-2);
   vertical-align: 0.1em;
@@ -918,5 +1001,12 @@
   .option::before,
   .stage .fog {
     transition: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .chip-btn,
+  .rejoin {
+    min-height: 44px;
   }
 }

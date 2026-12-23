@@ -6,7 +6,7 @@ import { floatEmoji } from '../core/float.js'
 import { limiter } from '../core/ratelimit.js'
 import { isAllowed } from '../core/emoji.js'
 import { randomId } from '../core/ids.js'
-import { h, replaceKeepingFocus } from './dom.js'
+import { h, putOff, replaceKeepingFocus } from './dom.js'
 import { icons } from './icons.js'
 import { isOldHello, verifyHello } from './identity.js'
 import { channelOf, provenChannel } from './channel.js'
@@ -33,6 +33,9 @@ function remember(key, fallback) {
     return fallback
   }
 }
+
+// How long a question may take to show up before the phone offers to send it again.
+const UNSEEN_MS = 8_000
 
 export function startAudience(app, roomId) {
   const mesh = openRoom(roomName(roomId))
@@ -296,6 +299,7 @@ export function startAudience(app, roomId) {
   })
 
   function renderPoll() {
+    if (putOff(viewPoll, renderPoll)) return
     const poll = state?.poll
     if (!poll) {
       const [title, text] = status !== 'live' ? ['Waiting for the presenter.', 'Polls appear here once you are connected.']
@@ -344,13 +348,59 @@ export function startAudience(app, roomId) {
   const counter = h('span', { class: 'ask-counter num', 'aria-live': 'off' }, `0/${MAX_TEXT}`)
   const askNote = h('p', { class: 'ask-note', role: 'status' })
   const askBtn = h('button', { class: 'btn', type: 'submit' }, 'Ask')
+  const askAgain = h('button', { class: 'chip-btn', type: 'button', hidden: true, onclick: sendAgain }, 'Send again')
   const askForm = h('form', { class: 'ask' },
     h('label', { class: 'visually-hidden', for: 'ask-text' }, 'Your question'),
     textarea,
     h('div', { class: 'ask-row' }, counter, askBtn),
     askNote,
+    askAgain,
   )
-  textarea.addEventListener('input', () => (counter.textContent = `${textarea.value.length}/${MAX_TEXT}`))
+
+  // What is typed outlives Rejoin and a tab that the phone unloads.
+  const draftKey = `ephemeral-ask-${roomId}`
+  const keepDraft = () => {
+    try {
+      if (textarea.value) sessionStorage.setItem(draftKey, textarea.value)
+      else sessionStorage.removeItem(draftKey)
+    } catch {}
+  }
+  const setText = text => {
+    textarea.value = text
+    counter.textContent = `${text.length}/${MAX_TEXT}`
+  }
+  try {
+    setText(sessionStorage.getItem(draftKey) ?? '')
+  } catch {}
+  textarea.addEventListener('input', () => {
+    setText(textarea.value)
+    keepDraft()
+    if (!unseen.size) askNote.textContent = ''
+  })
+
+  // Questions that left and are not on the presenter's screen yet: nothing else
+  // tells that one got lost. The presenter keeps one of each ID.
+  const unseen = new Map() // id -> text
+  let unseenTimer = 0
+  function watchUnseen() {
+    clearTimeout(unseenTimer)
+    askAgain.hidden = true
+    unseenTimer = setTimeout(() => {
+      if (!unseen.size || state?.more) return // it may be past the end of a full list
+      askNote.textContent = 'The presenter’s screen does not show your question yet.'
+      askAgain.hidden = false
+    }, UNSEEN_MS)
+  }
+  function sendAgain() {
+    if (!onHost()) {
+      askNote.textContent = 'Not connected to the presenter yet.'
+      return
+    }
+    for (const [id, text] of unseen) toHost('ask', { id, text })
+    askNote.textContent = 'Sent again.'
+    watchUnseen()
+  }
+
   askForm.addEventListener('submit', async e => {
     e.preventDefault()
     const text = textarea.value.trim()
@@ -363,18 +413,20 @@ export function startAudience(app, roomId) {
     }
     me.asked.push(id)
     save()
-    textarea.value = ''
-    counter.textContent = `0/${MAX_TEXT}`
+    setText('')
     askNote.textContent = 'Sending…'
+    unseen.set(id, text)
+    watchUnseen()
     if (await sent) {
-      const shown = state?.questions.some(q => q.id === id)
-      askNote.textContent = shown ? '' : 'Sent. It shows up below once the presenter’s screen has it.'
+      keepDraft()
+      if (unseen.has(id)) askNote.textContent = 'Sent. It shows up below once the presenter’s screen has it.'
       return
     }
+    unseen.delete(id)
     me.asked = me.asked.filter(x => x !== id)
     save()
-    if (!textarea.value) textarea.value = text
-    counter.textContent = `${textarea.value.length}/${MAX_TEXT}`
+    if (!textarea.value) setText(text)
+    keepDraft()
     askNote.textContent = 'Not sent: the connection dropped. Try again.'
   })
 
@@ -384,6 +436,7 @@ export function startAudience(app, roomId) {
   viewQ.append(askForm, qEmpty, qList, qMore)
 
   function renderQuestions() {
+    if (putOff(qList, renderQuestions)) return
     const qs = state?.questions ?? []
     askBtn.disabled = status !== 'live'
     const open = qs.filter(q => !q.answered).length
@@ -391,7 +444,10 @@ export function startAudience(app, roomId) {
     qEmpty.hidden = !state || qs.length > 0
     const more = state?.more ?? 0
     qMore.textContent = more ? `${more} more ${more === 1 ? 'question is' : 'questions are'} only on the presenter’s screen: the list is full.` : ''
-    if (qs.some(q => me.asked.includes(q.id))) askNote.textContent = ''
+    if (qs.filter(q => unseen.delete(q.id)).length && !unseen.size) {
+      askNote.textContent = ''
+      askAgain.hidden = true
+    }
     replaceKeepingFocus(qList, qs.map(q => {
       const up = me.upvoted.includes(q.id)
       const mine = me.asked.includes(q.id)

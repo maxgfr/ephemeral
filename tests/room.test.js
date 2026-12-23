@@ -8,6 +8,7 @@ let roomId
 beforeEach(async () => {
   disk.failing = { get: 0, put: 0 }
   globalThis.localStorage = memoryStorage()
+  globalThis.sessionStorage = memoryStorage()
   const { createHost } = await newPage('setup').load('room/identity.js')
   roomId = await createHost()
 })
@@ -307,4 +308,108 @@ test('200 questions of 200 quotation marks still reach the phones', async () => 
   const shown = guest.$$('.question').length
   assert.ok(shown > 100, `${shown} questions`)
   assert.match(guest.app.textContent, new RegExp(`${200 - shown} more questions are only on the presenter’s screen`))
+})
+
+test('a question that comes in does not touch the poll being typed', async () => {
+  const [host, guest] = [await presenter(), await phone()]
+  connect(host, guest)
+  await advance(500)
+  const form = host.$('.poll-form')
+  let moved = 0 // a browser drops the focus of a form taken out of the page
+  form.remove = () => moved++
+  await guest.ask('Why?')
+  await advance(500)
+  assert.equal(host.$('.question-text').textContent, 'Why?')
+  assert.equal(moved, 0)
+})
+
+/** A finger on an element, on its way down or up. */
+const finger = (type, target) => {
+  for (const f of document.listeners[type] ?? []) f({ type, target })
+}
+
+test('what is under a finger stays there until the finger leaves', async () => {
+  const [host, guest] = [await presenter(), await phone()]
+  connect(host, guest)
+  await host.openPoll('Ready?', 'Yes', 'No')
+  await advance(500)
+  const option = guest.option(1)
+  finger('pointerdown', option)
+  host.receive('vote', { pollId: 'p1', option: 0, voter: 'other' }, 'other')
+  await advance(500)
+  assert.equal(guest.option(1), option, 'the option was replaced under the finger')
+  finger('pointerup', option)
+  option.click()
+  await advance(500)
+  assert.match(guest.note(), /^Vote counted/)
+  assert.deepEqual(host.bars(), ['1 · 50%', '1 · 50%'])
+  assert.deepEqual(guest.$$('.option-count').map(e => e.textContent), ['50%', '50%'])
+})
+
+test('a question that got lost can be sent again, and is there once', async () => {
+  const [host, guest] = [await presenter(), await phone()]
+  connect(host, guest)
+  await advance(500)
+  const [note, again] = [guest.$('.ask-note'), guest.$('.ask').querySelector('.chip-btn')]
+  assert.equal(again?.hidden, true)
+  guest.fate = name => (name === 'ask' ? 'lose' : 'deliver')
+  await guest.ask('Why?')
+  await advance(9000)
+  assert.match(note.textContent, /does not show your question yet/)
+  assert.equal(again.hidden, false)
+  guest.fate = () => 'deliver'
+  again.click()
+  again.click()
+  await advance(500)
+  assert.deepEqual(host.$$('.question-text').map(e => e.textContent), ['Why?'])
+  assert.equal(note.textContent, '')
+  assert.equal(again.hidden, true)
+  await advance(9000)
+  assert.equal(note.textContent, '')
+})
+
+test('a question being typed survives a reload, until it is sent', async () => {
+  const [host, guest] = [await presenter(), await phone()]
+  guest.$('#ask-text').value = 'Half a quest'
+  guest.$('#ask-text').dispatch('input')
+  const reloaded = await phone('phone2')
+  assert.equal(reloaded.$('#ask-text').value, 'Half a quest')
+  connect(host, reloaded)
+  await advance(500)
+  await reloaded.ask('Half a question?')
+  assert.equal((await phone('phone3')).$('#ask-text').value, '')
+})
+
+test('a refused copy says so and shows the link', async () => {
+  const host = await presenter()
+  host.$('.link-copy').click() // Node has no clipboard
+  await settle()
+  assert.match(host.$('.link-note').textContent, /refused/)
+  const field = host.$('.join').querySelector('.input')
+  assert.equal(field.hidden, false)
+  assert.equal(field.attributes.get('value'), 'https://example.test/room/')
+})
+
+test('presentation mode keeps a way out where there is no full screen', async () => {
+  const host = await presenter()
+  const toggle = host.$('[aria-label="Presentation mode"]')
+  toggle.click()
+  await settle()
+  assert.equal(host.$('.stage').dataset.present, 'true')
+  assert.equal(host.$('.stage').dataset.windowed, '')
+  toggle.click()
+  await settle()
+  assert.equal(host.$('.stage').dataset.present, 'false')
+  assert.equal(host.$('.stage').dataset.windowed, undefined)
+})
+
+test('"New room" asks before it leaves a room that is in use', async () => {
+  let asked = 0
+  globalThis.confirm = () => (asked++, false)
+  const host = await presenter()
+  host.$('.tool-text').click()
+  assert.equal(asked, 0)
+  await host.openPoll('Ready?', 'Yes', 'No')
+  host.$('.tool-text').click()
+  assert.equal(asked, 1)
 })

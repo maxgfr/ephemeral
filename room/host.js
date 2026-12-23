@@ -7,10 +7,10 @@ import { floatEmoji } from '../core/float.js'
 import { createFog, spotFor } from '../core/fog.js'
 import { limiter } from '../core/ratelimit.js'
 import { isAllowed } from '../core/emoji.js'
-import { h, replaceKeepingFocus } from './dom.js'
+import { h, putOff, replaceKeepingFocus } from './dom.js'
 import { icons } from './icons.js'
 import { createStore } from './store.js'
-import { toCsv } from './export.js'
+import { csvFile, csvName } from './export.js'
 import { validVote, validAsk, validUpvote, validPollDraft, MAX_TEXT, MAX_OPTION } from './validate.js'
 import { verifyHello } from './identity.js'
 import { channelOf, provenChannel } from './channel.js'
@@ -47,13 +47,25 @@ export async function startHost(app, roomId, host) {
       try {
         await navigator.clipboard.writeText(url)
         copyLink.dataset.copied = ''
-        setTimeout(() => delete copyLink.dataset.copied, 1600)
-      } catch {}
+        copyNote.textContent = 'Link copied.'
+        linkField.hidden = true
+        setTimeout(() => {
+          delete copyLink.dataset.copied
+          copyNote.textContent = ''
+        }, 1600)
+      } catch {
+        copyNote.textContent = 'The browser refused to copy. Copy the link from here:'
+        linkField.hidden = false
+        linkField.focus()
+        linkField.select()
+      }
     },
   },
   // Path and room code on separate lines, so the code never breaks mid-way.
   h('span', { class: 'link-text' }, h('span', {}, shortUrl.split('#')[0]), h('span', { class: 'link-code' }, `#${roomId}`)),
   h('span', { class: 'link-icon', html: icons.copy }))
+  const copyNote = h('p', { class: 'link-note', role: 'status' })
+  const linkField = h('input', { class: 'input', readonly: true, hidden: true, value: url, 'aria-label': 'Room link' })
 
   const toolButton = (label, icon, onclick, key) =>
     h('button', { class: 'tool', type: 'button', 'aria-label': label, title: key ? `${label} (${key})` : label, onclick, html: icons[icon] })
@@ -62,6 +74,7 @@ export async function startHost(app, roomId, host) {
   const themeToggle = toolButton('Switch light or dark', 'sun', () => toggleTheme(), 'T')
   const fsToggle = toolButton('Presentation mode', 'fullscreen', () => togglePresent(), 'F')
   const exportButton = toolButton('Download the results as CSV', 'download', () => exportResults())
+  fsToggle.dataset.exit = ''
 
   const pollPanel = h('section', { class: 'panel panel-poll', 'aria-labelledby': 'poll-h' })
   const qPanel = h('section', { class: 'panel panel-questions', 'aria-labelledby': 'q-h' })
@@ -72,12 +85,14 @@ export async function startHost(app, roomId, host) {
       h('a', { class: 'mark', href: '../', target: '_blank', rel: 'noopener' }, h('span', { class: 'mark-dot', 'aria-hidden': 'true' }), 'Ephemeral'),
       statusLine,
       h('div', { class: 'tools' }, exportButton, qrToggle, themeToggle, fsToggle,
-        h('a', { class: 'tool tool-text', href: '#new', title: 'Start a new, empty room' }, 'New room')),
+        h('a', { class: 'tool tool-text', href: '#new', title: 'Start a new, empty room', onclick: leaveRoom }, 'New room')),
     ),
     h('aside', { class: 'join', 'aria-label': 'How to join' },
       h('p', { class: 'join-lead' }, 'Scan to join'),
       qrBox,
       copyLink,
+      copyNote,
+      linkField,
       h('p', { class: 'count', 'aria-live': 'polite' }, countNum, countLabel),
     ),
     pollPanel,
@@ -112,9 +127,23 @@ export async function startHost(app, roomId, host) {
   // Say so when the room stops being saved, and stop saying so once it is again.
   let unsaved = false
   async function keep() {
-    unsaved = !(await saveRoom(roomId, store.toJSON()))
+    unsaved = !(await saveRoom(roomId, { ...store.toJSON(), savedAt: Date.now() }))
     renderStatus()
   }
+
+  // One stray click must not end a talk: "New room" replaces this page.
+  const hasContent = () => Boolean(store.poll || store.history().length || store.allQuestions().length)
+  let leaving = false
+  function leaveRoom(e) {
+    if (!mesh.peers.size && !hasContent()) return
+    leaving = confirm(unsaved
+      ? 'Leave this room for a new one? Its polls and questions could not be saved: they will be lost.'
+      : 'Leave this room for a new one? People here stop seeing it. Its polls and questions stay in this browser, at this same link.')
+    if (!leaving) e.preventDefault()
+  }
+  addEventListener('beforeunload', e => {
+    if (unsaved && !leaving && hasContent()) e.preventDefault()
+  })
 
   // At most one state every BROADCAST_MS, so thirty people voting at once
   // don't turn into thirty broadcasts. Saving does not wait: the page may be
@@ -222,11 +251,13 @@ export async function startHost(app, roomId, host) {
   })
 
   let barsFor = null
+  let actionsFor = null
   let bars = []
   const pollLive = h('div', { class: 'poll-live' })
 
   function buildPollLive(poll) {
     barsFor = poll.id
+    actionsFor = null
     bars = poll.options.map(label => {
       const fill = h('span', { class: 'bar-fill' })
       const count = h('span', { class: 'bar-count num' })
@@ -243,11 +274,17 @@ export async function startHost(app, roomId, host) {
   }
 
   function renderPoll() {
+    if (putOff(pollPanel, renderPoll)) return
     const poll = store.poll
     stage.dataset.reveal = poll && !poll.open ? 'true' : 'false'
     if (!poll) {
-      pollPanel.replaceChildren(h('h2', { id: 'poll-h', class: 'panel-title' }, 'Poll'), pollForm)
       barsFor = null
+      // Only once: putting the form back in takes the focus from who is typing
+      // in it, and this runs on every question that comes in.
+      if (pollPanel.lastChild === pollForm) return
+      const here = pollPanel.contains(document.activeElement)
+      pollPanel.replaceChildren(h('h2', { id: 'poll-h', class: 'panel-title' }, 'Poll'), pollForm)
+      if (here) pollForm.elements.question.focus()
       return
     }
     if (barsFor !== poll.id) buildPollLive(poll)
@@ -262,12 +299,15 @@ export async function startHost(app, roomId, host) {
     })
     pollLive.querySelector('.poll-meta').textContent =
       `${total} ${total === 1 ? 'vote' : 'votes'}${poll.open ? ' · voting open' : ' · voting closed'}`
-    pollLive.querySelector('.panel-actions').replaceChildren(
-      poll.open
-        ? h('button', { class: 'btn', type: 'button', onclick: () => (store.closePoll(), changed()) }, 'Close voting')
-        : h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => (store.reopenPoll(), changed()) }, 'Reopen voting'),
-      h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => (store.clearPoll(), changed()) }, 'New poll'),
-    )
+    if (actionsFor !== poll.open) {
+      actionsFor = poll.open
+      replaceKeepingFocus(pollLive.querySelector('.panel-actions'), [
+        poll.open
+          ? h('button', { class: 'btn', type: 'button', 'data-key': 'voting', onclick: () => (store.closePoll(), changed()) }, 'Close voting')
+          : h('button', { class: 'btn btn-quiet', type: 'button', 'data-key': 'voting', onclick: () => (store.reopenPoll(), changed()) }, 'Reopen voting'),
+        h('button', { class: 'btn btn-quiet', type: 'button', 'data-key': 'new-poll', onclick: () => (store.clearPoll(), changed()) }, 'New poll'),
+      ])
+    }
     if (pollPanel.lastChild !== pollLive) {
       pollPanel.replaceChildren(h('h2', { id: 'poll-h', class: 'panel-title' }, 'Poll'), pollLive)
     }
@@ -281,6 +321,7 @@ export async function startHost(app, roomId, host) {
   qPanel.append(h('h2', { id: 'q-h', class: 'panel-title' }, 'Questions ', qCount), qEmpty, qList)
 
   function renderQuestions() {
+    if (putOff(qList, renderQuestions)) return
     const all = store.allQuestions()
     const visible = all.filter(q => !q.hidden)
     qCount.textContent = visible.length ? String(visible.length) : ''
@@ -346,16 +387,17 @@ export async function startHost(app, roomId, host) {
   // built here in the presenter's browser.
   function exportResults() {
     const current = store.poll ? [{ ...store.poll, tally: store.tally() }] : []
-    const csv = toCsv({
+    const csv = csvFile({
       polls: [...store.history(), ...current],
       questions: store.allQuestions().filter(q => !q.hidden),
     })
     const a = h('a', {
       href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })),
-      download: `ephemeral-${roomId}-${new Date().toISOString().slice(0, 10)}.csv`,
+      download: csvName(roomId),
     })
     a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    // Not right away: a phone may ask first where to put the file.
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
   }
 
   function toggleQr(force) {
@@ -379,15 +421,35 @@ export async function startHost(app, roomId, host) {
   }
   themeToggle.innerHTML = currentTheme() === 'light' ? icons.moon : icons.sun
 
-  function togglePresent() {
-    const on = stage.dataset.present !== 'true'
+  function setPresent(on) {
     stage.dataset.present = String(on)
-    if (on) document.documentElement.requestFullscreen?.().catch(() => {})
-    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    delete stage.dataset.windowed
+    fsToggle.setAttribute('aria-pressed', String(on))
+  }
+  async function togglePresent() {
+    const on = stage.dataset.present !== 'true'
+    setPresent(on)
+    if (!on) {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+      return
+    }
+    try {
+      await document.documentElement.requestFullscreen()
+    } catch {
+      // No full screen (an iPhone), so no gesture leaves it: keep the button.
+      if (stage.dataset.present === 'true') stage.dataset.windowed = ''
+    }
   }
   document.addEventListener('fullscreenchange', () => {
-    if (!document.fullscreenElement) stage.dataset.present = 'false'
+    if (!document.fullscreenElement) setPresent(false)
   })
+
+  // A screen that sleeps ends the room. The browser drops this when the tab hides.
+  const stayAwake = () => {
+    if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').catch(() => {})
+  }
+  document.addEventListener('visibilitychange', stayAwake)
+  stayAwake()
 
   addEventListener('keydown', e => {
     if (e.target.closest?.('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return

@@ -21,3 +21,32 @@ export function replaceKeepingFocus(parent, children) {
   parent.replaceChildren(...children)
   if (key) parent.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus()
 }
+
+// A control replaced between press and release never gets its click, and votes
+// re-render the page up to three times a second. So a render that would replace
+// what is under a finger or a button waits for the release.
+const RELEASE_MS = 60 // the click comes just after
+const LONGEST_PRESS_MS = 3000 // in case the release is never seen
+let press = null
+const waiting = new Set()
+
+// True when `render`, which rebuilds `parent`, was put off.
+export function putOff(parent, render) {
+  if (!press || performance.now() - press.at > LONGEST_PRESS_MS || !parent.contains(press.target)) return false
+  waiting.add(render)
+  return true
+}
+
+document.addEventListener('pointerdown', e => (press = { target: e.target, at: performance.now() }), true)
+for (const end of ['pointerup', 'pointercancel']) {
+  document.addEventListener(end, () => {
+    const released = press
+    setTimeout(() => {
+      if (press !== released) return
+      press = null
+      const renders = [...waiting]
+      waiting.clear()
+      renders.forEach(render => render())
+    }, RELEASE_MS)
+  }, true)
+}

@@ -13,7 +13,7 @@ For talks, classes and meetings.
 2. Put that screen on the projector. It shows a QR code, the link and the number of people in the room.
 3. The audience scans the code and lands on the same URL. Their phones show a reaction bar, the current poll and the questions.
 
-Everyone uses the same URL. The browser that holds the room's private key is the presenter; everyone else is audience. Reload the presenter tab and you get your role back, along with the polls and questions, which are saved in that browser's IndexedDB. The key pair is stored there as [pqbox](https://github.com/maxgfr/pqbox) bytes (see [Privacy](#privacy) for what that means on a shared origin). Every change is saved right away. If the browser refuses to store them (full or blocked storage), the presenter screen says a reload will lose the room; if it cannot read them back, the page says so and leaves them untouched.
+Everyone uses the same URL. The browser that holds the room's private key is the presenter; everyone else is audience. Reload the presenter tab and you get your role back, along with the polls and questions, which are saved in that browser's IndexedDB. The key pair is stored there as [pqbox](https://github.com/maxgfr/pqbox) bytes (see [Privacy](#privacy) for what that means on a shared origin). Every change is saved right away. If the browser refuses to store them (full or blocked storage), the presenter screen says a reload will lose the room; if it cannot read them back, the page says so and leaves them untouched. Closed the tab? [`/room/`](https://maxgfr.github.io/ephemeral/room/) lists the last five rooms of this browser that hold a poll or a question, to go back to them or delete them. One tab presents a room at a time: a second one asks before it takes over.
 
 On the presenter screen:
 
@@ -24,6 +24,8 @@ On the presenter screen:
 | `T` | Switch light and dark |
 
 Polls take two to four options; bars update live and the screen clears when you close voting. Questions are sorted by votes; you can mark them answered or hide them. The download button in the toolbar saves the session as CSV: every poll with its final counts, and the visible questions. The file is built in the presenter's browser.
+
+A question that the presenter's screen still does not show after 8 seconds can be sent again, and is counted once. What is typed and not sent yet comes back after a reload.
 
 A phone that reloads keeps its vote: it stores a random voter ID in `localStorage` and sends it along, so a second vote replaces the first instead of adding to it. It says "Vote counted" only once the presenter's screen answered that it was. If a phone loses the presenter for more than 10 seconds, typically after the screen locks on iOS, a **Rejoin** button appears.
 
@@ -50,7 +52,7 @@ The landing page has a [snippet builder](https://maxgfr.github.io/ephemeral/#emb
 How it behaves on your page:
 
 - It works as a classic script or with `type="module"`, with or without `defer`. Including it twice is harmless.
-- Everything renders inside one `<ephemeral-widget>` element with a Shadow DOM: your CSS and its CSS never meet. No globals.
+- Everything renders inside one `<ephemeral-widget>` element with a Shadow DOM: your CSS and its CSS never meet. No globals. It adds no `<style>`, so a strict `style-src` does not strip it.
 - Each page gets its own room, derived from `SHA-256(host + pathname)`. The query string and hash are ignored, so `?utm_source=…` doesn't split readers, and relays never see the URL in clear. This hash only names the room (anyone who knows a URL can compute it), so the widget computes it with the browser's WebCrypto and does not load pqbox.
 - If the scripts can't load (corporate network, blocker), nothing is shown.
 - Everything it runs comes from GitHub Pages (`Access-Control-Allow-Origin: *`), Trystero included: no third-party CDN, no fonts, no images. Its only other connections are to the [signaling relays and STUN servers](#third-parties) and to the other readers.
@@ -146,7 +148,7 @@ These come with the approach. They are not bugs.
 
 ## Privacy
 
-There is no server of ours, no cookie and no analytics. Room state lives in the presenter's browser; a phone in a room keeps its own votes and a random voter ID in `localStorage`; the widget stores nothing. But peers exchange IP addresses, and the [third parties](#third-parties) that connect them, Google and Cloudflare among them, see these too. An IP address is personal data under the GDPR: the room and the landing page say so, and if you put the widget on a professional site, tell your readers too. This is not legal advice; have it checked if it matters for you.
+There is no server of ours, no cookie and no analytics. Room state lives in the presenter's browser; a phone in a room keeps its own votes and a random voter ID in `localStorage`, and the question being typed in `sessionStorage`; the widget stores nothing. But peers exchange IP addresses, and the [third parties](#third-parties) that connect them, Google and Cloudflare among them, see these too. An IP address is personal data under the GDPR: the room and the landing page say so, and if you put the widget on a professional site, tell your readers too. This is not legal advice; have it checked if it matters for you.
 
 The room's signing key sits in the presenter's IndexedDB as pqbox bytes. Unlike a WebCrypto key, it cannot be made non-extractable, and GitHub Pages serves every `maxgfr.github.io` project from one origin: a script from another project on that origin could read the key and speak for the room. Serving Ephemeral from its own domain removes that exposure.
 
@@ -165,7 +167,7 @@ To test the widget from another origin locally, the server hosting `widget/` mus
 
 `tests/room.test.js` runs the presenter's page and a phone against each other in Node, with a small DOM and a network that the test drives (`tests/pages.js`).
 
-Browser checks live in `scripts/e2e`. `presenter.mjs` reloads the presenter, cuts it from the relays, and plays a participant who takes the presenter's peer ID and replays what it signed; it brings its own relay and reaches nothing outside the machine, so CI runs it. The others (two tabs, reactions, reading dots, the widget cap, a full room session with a reload, an attacker and the CSV export) use the real public relays, so they are not run in CI:
+Browser checks live in `scripts/e2e`. `presenter.mjs` reloads the presenter, opens its room in a second tab, measures the pages on a 360-pixel phone, puts the widget on a page with hostile styles, cuts the presenter from the relays, and plays a participant who takes the presenter's peer ID and replays what it signed; it brings its own relay and reaches nothing outside the machine, so CI runs it. The others (two tabs, reactions, reading dots, the widget cap, a full room session with a reload, an attacker and the CSV export) use the real public relays, so they are not run in CI:
 
 ```bash
 cd scripts/e2e && npm ci && npx playwright install chromium

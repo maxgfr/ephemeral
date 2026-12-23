@@ -22,5 +22,17 @@ export const isNonce = v => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v)
 export const LIMITS = { react: [4, 8], vote: [1, 3], ask: [1, 3], upvote: [1, 3] }
 
 export const stateKey = roomId => `ephemeral-state-${roomId}`
+export const hostKeyName = roomId => `ephemeral-host-${roomId}`
+
+// The room ID in a link's hash, or null. Chat and mail apps glue punctuation
+// or invisible characters to a link, or change its case: the ID is still there.
+export function roomIdIn(hash) {
+  let text = hash
+  try {
+    text = decodeURIComponent(hash)
+  } catch {}
+  return /^\W*([0-9a-f]{32})(?![0-9a-z])/i.exec(text)?.[1].toLowerCase() ?? null
+}
+
 // The query string stays out: it is about how the presenter came here.
 export const joinUrl = ({ origin, pathname, hash } = location) => origin + pathname + hash

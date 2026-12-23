@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { toCsv } from '../room/export.js'
+import { csvFile, csvName, toCsv } from '../room/export.js'
 
 test('toCsv lists polls with counts and percentages, then questions', () => {
   const csv = toCsv({
@@ -29,4 +29,14 @@ test('toCsv neutralizes spreadsheet formulas', () => {
 test('toCsv handles a poll nobody voted in', () => {
   const csv = toCsv({ polls: [{ question: 'Q', options: ['a'], tally: [0] }], questions: [] })
   assert.match(csv, /poll,Q,a,0,0%/)
+})
+
+test('the file starts with the mark that makes a spreadsheet read UTF-8', () => {
+  const results = { questions: [{ text: 'Où ? 🦄', votes: 1, answered: false }] }
+  assert.equal(csvFile(results), `\ufeff${toCsv(results)}`)
+})
+
+test('the file is named after the local day', () => {
+  assert.equal(csvName('abc', new Date(2026, 0, 9, 0, 30)), 'ephemeral-abc-2026-01-09.csv')
+  assert.equal(csvName('abc', new Date(2026, 11, 31, 23, 30)), 'ephemeral-abc-2026-12-31.csv')
 })

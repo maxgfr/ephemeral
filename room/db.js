@@ -25,7 +25,7 @@ function open() {
   return opening
 }
 
-// { get, set, delete } over one store. Every call rejects when IndexedDB is
+// { get, set, delete, entries } over one store. Every call rejects when IndexedDB is
 // missing, blocked or full; callers decide what that means.
 export function idbStore(name) {
   const run = async (mode, work) => {
@@ -40,6 +40,10 @@ export function idbStore(name) {
   }
   return {
     get: key => run('readonly', s => s.get(key)),
+    entries: () => run('readonly', s => {
+      const [keys, values] = [s.getAllKeys(), s.getAll()]
+      return { get result() { return keys.result.map((k, i) => [k, values.result[i]]) } }
+    }),
     set: async (key, value) => void (await run('readwrite', s => s.put(value, key))),
     delete: async key => void (await run('readwrite', s => s.delete(key))),
   }

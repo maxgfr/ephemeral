@@ -12,6 +12,7 @@
 import { signKeygen, sign as pqSign, verify as pqVerify, sha3_256 } from '../vendor/pqbox.js'
 import { hex, fromHex } from '../core/ids.js'
 import { idbStore } from './db.js'
+import { hostKeyName as keyName } from './protocol.js'
 
 export const SUITE = 'pqbox-max'
 export const HELLO_VERSION = 2
@@ -21,7 +22,6 @@ export const PUB_HEX_LENGTH = 2 * 2695
 export const SIG_HEX_LENGTH = 2 * 4729
 
 const enc = new TextEncoder()
-const keyName = roomId => `ephemeral-host-${roomId}`
 
 export const roomIdOf = pubRaw => hex(sha3_256(pubRaw)).slice(0, ROOM_ID_LENGTH)
 
