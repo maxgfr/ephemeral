@@ -2,18 +2,18 @@
 
 Serverless real-time presence and audience interaction over WebRTC. Live rooms for talks (reactions, polls, Q&A) and a one-line widget for static sites. No account, no backend: browsers connect peer to peer through [Trystero](https://github.com/dmotz/trystero) and public Nostr relays, and the whole thing is static files on GitHub Pages.
 
-- **Site:** https://maxgfr.github.io/ephemeral/
-- **Room:** https://maxgfr.github.io/ephemeral/room/
+- **Site:** https://ephemeral.maxgfr.fr/
+- **Room:** https://ephemeral.maxgfr.fr/room/
 
 ## The room
 
 For talks, classes and meetings.
 
-1. Open [`/room/`](https://maxgfr.github.io/ephemeral/room/) and click **Create a room**. You land on `…/room/#<roomId>`.
+1. Open [`/room/`](https://ephemeral.maxgfr.fr/room/) and click **Create a room**. You land on `…/room/#<roomId>`.
 2. Put that screen on the projector. It shows a QR code, the link and the number of people in the room.
 3. The audience scans the code and lands on the same URL. Their phones show a reaction bar, the current poll and the questions.
 
-Everyone uses the same URL. The browser that holds the room's private key is the presenter; everyone else is audience. Reload the presenter tab and you get your role back, along with the polls and questions, which are saved in that browser's IndexedDB. The key pair is stored there as [pqbox](https://github.com/maxgfr/pqbox) bytes (see [Privacy](#privacy) for what that means on a shared origin). Every change is saved right away. If the browser refuses to store them (full or blocked storage), the presenter screen says a reload will lose the room; if it cannot read them back, the page says so and leaves them untouched. Closed the tab? [`/room/`](https://maxgfr.github.io/ephemeral/room/) lists the last five rooms of this browser that hold a poll or a question, to go back to them or delete them. One tab presents a room at a time: a second one asks before it takes over.
+Everyone uses the same URL. The browser that holds the room's private key is the presenter; everyone else is audience. Reload the presenter tab and you get your role back, along with the polls and questions, which are saved in that browser's IndexedDB. The key pair is stored there as [pqbox](https://github.com/maxgfr/pqbox) bytes (see [Privacy](#privacy) for what that means). Every change is saved right away. If the browser refuses to store them (full or blocked storage), the presenter screen says a reload will lose the room; if it cannot read them back, the page says so and leaves them untouched. Closed the tab? [`/room/`](https://ephemeral.maxgfr.fr/room/) lists the last five rooms of this browser that hold a poll or a question, to go back to them or delete them. One tab presents a room at a time: a second one asks before it takes over.
 
 On the presenter screen:
 
@@ -34,7 +34,7 @@ A phone that reloads keeps its vote: it stores a random voter ID in `localStorag
 Paste one tag anywhere in your HTML:
 
 ```html
-<script src="https://maxgfr.github.io/ephemeral/widget/ephemeral.js" defer
+<script src="https://ephemeral.maxgfr.fr/widget/ephemeral.js" defer
   data-reactions="👏🔥❤️🤔"
   data-position="bottom-right"></script>
 ```
@@ -47,7 +47,9 @@ Readers then see how many people are on the page ("3 readers here", hidden when 
 | `data-position` | `bottom-right` | `bottom-right`, `bottom-left`, `top-right` or `top-left`, to stay clear of a chat bubble. |
 | `data-readers` | `true` | `false` turns off reading-position dots. |
 
-The landing page has a [snippet builder](https://maxgfr.github.io/ephemeral/#embed).
+Tags that still name the old address, `maxgfr.github.io/ephemeral`, keep working, except with `type="module"`: change those to the address above.
+
+The landing page has a [snippet builder](https://ephemeral.maxgfr.fr/#embed).
 
 How it behaves on your page:
 
@@ -68,7 +70,7 @@ There is no server of ours, but the room, the widget and the demo on the landing
 
 | Who | What for | What they can see |
 |---|---|---|
-| GitHub Pages (`maxgfr.github.io`) | the files of the site and of the widget | the IP address and the page request |
+| GitHub Pages (`ephemeral.maxgfr.fr`) | the files of the site and of the widget | the IP address and the page request |
 | Nostr relays: `schnorr.me`, `strfry.shock.network`, `nos.lol`, `purplerelay.com`, `relay.sigit.io` (`core/relays.js`) | introducing browsers to each other | the IP address, when it connects, a hash that names the room, and connection offers. The offers, which list IP addresses, are encrypted with a key derived from the room's name: a relay does not know the name of a room, but it can guess the one of a widget from the URL of its page |
 | STUN servers: `stun.l.google.com`, `stun1.l.google.com`, `stun2.l.google.com` (Google) and `stun.cloudflare.com` (Cloudflare), the defaults of Trystero | telling a browser its public address | the IP address, and that it prepares a WebRTC connection |
 
@@ -150,7 +152,7 @@ These come with the approach. They are not bugs.
 
 There is no server of ours, no cookie and no analytics. Room state lives in the presenter's browser; a phone in a room keeps its own votes and a random voter ID in `localStorage`, and the question being typed in `sessionStorage`; the widget stores nothing. But peers exchange IP addresses, and the [third parties](#third-parties) that connect them, Google and Cloudflare among them, see these too. An IP address is personal data under the GDPR: the room and the landing page say so, and if you put the widget on a professional site, tell your readers too. This is not legal advice; have it checked if it matters for you.
 
-The room's signing key sits in the presenter's IndexedDB as pqbox bytes. Unlike a WebCrypto key, it cannot be made non-extractable, and GitHub Pages serves every `maxgfr.github.io` project from one origin: a script from another project on that origin could read the key and speak for the room. Serving Ephemeral from its own domain removes that exposure.
+The room's signing key sits in the presenter's IndexedDB as pqbox bytes. Unlike a WebCrypto key, it cannot be made non-extractable: a script on the same origin could read it and speak for the room. So Ephemeral is served from a domain of its own. Its old address, `maxgfr.github.io`, serves every project of the account from one origin, and what a browser stored there stays there: [`/move.html`](https://ephemeral.maxgfr.fr/move.html) copies it.
 
 ## Development
 
@@ -173,7 +175,7 @@ Browser checks live in `scripts/e2e`. `presenter.mjs` reloads the presenter, ope
 cd scripts/e2e && npm ci && npx playwright install chromium
 npm run presenter                          # needs no server and no network
 npm test                                   # against http://localhost:8000
-BASE=https://maxgfr.github.io/ephemeral npm test
+BASE=https://ephemeral.maxgfr.fr npm test
 npm run og                                 # regenerate site/og.png
 ```
 

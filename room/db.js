@@ -1,6 +1,7 @@
-// The room's IndexedDB. GitHub Pages serves every maxgfr.github.io project
-// from one origin, so storage is shared with unrelated apps: the database
-// carries the app's name, and it holds what does not belong in localStorage.
+// The room's IndexedDB. The old address, maxgfr.github.io, is one origin for
+// every project of the account, so storage there is shared with unrelated apps:
+// the database carries the app's name (/move.html copies it here under the same
+// one), and it holds what does not belong in localStorage.
 //
 //   keys   the presenter's pqbox signing keys (room/identity.js), as bytes:
 //          kept out of localStorage, but readable by any script on the origin

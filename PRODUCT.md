@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Static HTML, CSS and vanilla ES modules. No build step, no npm at runtime. Hosted on GitHub Pages under `/ephemeral/`, so every path is relative. Third-party code loads from jsDelivr with pinned versions (Trystero 0.25.4, qrcode-generator 2.0.4).
+Static HTML, CSS and vanilla ES modules. No build step, no npm at runtime. Hosted on GitHub Pages at `ephemeral.maxgfr.fr`; every path is relative. Third-party code loads from jsDelivr with pinned versions (Trystero 0.25.4, qrcode-generator 2.0.4).
 
 ## Users
 

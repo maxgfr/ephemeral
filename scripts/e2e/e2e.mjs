@@ -2,7 +2,7 @@
 //
 //   cd scripts/e2e && npm ci && npx playwright install chromium
 //   python3 -m http.server 8000 --directory ../..   # in another terminal
-//   npm test                                        # or BASE=https://maxgfr.github.io/ephemeral npm test
+//   npm test                                        # or BASE=https://ephemeral.maxgfr.fr npm test
 //
 // Not in CI: public relays come and go, so these are smoke tests, not gates.
 import { chromium } from 'playwright'

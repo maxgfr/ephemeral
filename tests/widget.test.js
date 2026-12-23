@@ -41,3 +41,21 @@ test('two tags, one widget', async () => {
 test('a widget already on the page is enough', async () => {
   assert.equal(await page(1, 1)(0), 0)
 })
+
+test('a tag that names the old address loads the rest from the new one', () => {
+  const loaded = []
+  class RecordedURL extends URL {
+    constructor(...args) {
+      super(...args)
+      loaded.push(this.href)
+    }
+  }
+  const run = src => {
+    loaded.length = 0
+    const document = { currentScript: { src, dataset: {} }, querySelector: () => null }
+    runInNewContext(code, { document, console: { debug() {} }, URL: RecordedURL })
+    return loaded[0]
+  }
+  assert.equal(run('https://maxgfr.github.io/ephemeral/widget/ephemeral.js'), 'https://ephemeral.maxgfr.fr/core/mesh.js')
+  assert.equal(run('https://a.test/widget/ephemeral.js'), 'https://a.test/core/mesh.js')
+})

@@ -1,7 +1,7 @@
 // Ephemeral widget: live readers, shared reactions and reading positions for
 // any static page, peer to peer. Embed with:
 //
-//   <script src="https://maxgfr.github.io/ephemeral/widget/ephemeral.js" defer
+//   <script src="https://ephemeral.maxgfr.fr/widget/ephemeral.js" defer
 //     data-reactions="👏🔥❤️🤔" data-position="bottom-right" data-readers="true"></script>
 //
 // This file has no static imports and never touches import.meta, so it runs
@@ -21,7 +21,10 @@
   const opt = tag.dataset
   const position = POSITIONS.includes(opt.position) ? opt.position : 'bottom-right'
   const showReaders = opt.readers !== 'false'
-  const load = path => import(new URL(path, tag.src).href)
+  // GitHub redirects the old address, but without the CORS header an import needs.
+  const OLD = 'https://maxgfr.github.io/ephemeral/'
+  const src = tag.src.startsWith(OLD) ? `https://ephemeral.maxgfr.fr/${tag.src.slice(OLD.length)}` : tag.src
+  const load = path => import(new URL(path, src).href)
 
   const ICON_REACT =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="13" r="8"/><path d="M8 15.5c1.6 1.6 4.4 1.6 6 0"/><path d="M8.5 10.5h.01M13.5 10.5h.01"/><path d="M19 2v6M16 5h6"/></svg>'

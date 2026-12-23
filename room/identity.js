@@ -8,7 +8,7 @@
 //
 // The key pair lives in IndexedDB (room/db.js) as pqbox bytes. Unlike a
 // WebCrypto CryptoKey it cannot be marked non-extractable, so any script on
-// the maxgfr.github.io origin could read it there (see README, Privacy).
+// the origin could read it there (see README, Privacy).
 import { signKeygen, sign as pqSign, verify as pqVerify, sha3_256 } from '../vendor/pqbox.js'
 import { hex, fromHex } from '../core/ids.js'
 import { idbStore } from './db.js'
