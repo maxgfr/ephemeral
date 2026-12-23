@@ -29,9 +29,18 @@ function open() {
 // missing, blocked or full; callers decide what that means.
 export function idbStore(name) {
   const run = async (mode, work) => {
-    const db = await open()
+    const used = open()
+    const db = await used
+    let tx
+    try {
+      tx = db.transaction(name, mode)
+    } catch {
+      // The browser may close the connection under a page that stays open. A new
+      // one, or nothing would be saved until a reload that loses it.
+      if (opening === used) opening = null
+      tx = (await open()).transaction(name, mode)
+    }
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(name, mode)
       const req = work(tx.objectStore(name))
       if (mode === 'readwrite') tx.commit?.() // now: the page may be about to reload
       tx.oncomplete = () => resolve(req.result)

@@ -7,6 +7,7 @@
 // phone keeps in localStorage when it sends one, otherwise the peerId. That
 // way a reload (new peerId) replaces a vote instead of adding one.
 
+import { randomId } from '../core/ids.js'
 import { MAX_PAYLOAD, MAX_QUESTIONS } from './validate.js'
 
 const MAX_PER_PEER = 10
@@ -56,7 +57,9 @@ export function createStore(saved = {}) {
     openPoll(question, options) {
       archive()
       pollCount += 1
-      poll = { id: `p${pollCount}`, question, options: [...options], open: true }
+      // Phones remember their votes by poll ID. The random part keeps them from
+      // taking this poll for one that a reload lost, if the browser did not save it.
+      poll = { id: `p${pollCount}x${randomId(4)}`, question, options: [...options], open: true }
       votes.clear()
       return { ...poll }
     },

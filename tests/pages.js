@@ -155,8 +155,8 @@ class Element extends Node {
 
 /* ---------- Browser globals ---------- */
 
-/** Where each store fails: reads or writes, `times` times. */
-export const disk = { stores: { keys: new Map(), rooms: new Map() }, failing: { get: 0, put: 0 } }
+/** Where each store fails: reads or writes, `times` times. Raising `closed` closes every open connection. */
+export const disk = { stores: { keys: new Map(), rooms: new Map() }, failing: { get: 0, put: 0 }, closed: 0 }
 const request = (op, run, tx) => {
   const req = {}
   setImmediate(() => {
@@ -170,8 +170,9 @@ const request = (op, run, tx) => {
   })
   return req
 }
-const database = {
+const database = born => ({
   transaction(name) {
+    if (born !== disk.closed) throw new DOMException('the connection is closing', 'InvalidStateError')
     const map = disk.stores[name]
     const tx = {
       objectStore: () => ({
@@ -183,7 +184,7 @@ const database = {
     }
     return tx
   },
-}
+})
 const define = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
 define('Node', Node)
 define('CSS', { escape: s => s })
@@ -194,7 +195,7 @@ define('location', new URL('https://example.test/room/'))
 define('localStorage', memoryStorage())
 define('indexedDB', {
   open() {
-    const req = { result: database }
+    const req = { result: database(disk.closed) }
     setImmediate(() => req.onsuccess())
     return req
   },
