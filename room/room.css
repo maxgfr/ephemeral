@@ -2,6 +2,8 @@
 
 .boot {
   margin: 0;
+  font: inherit;
+  letter-spacing: normal;
   padding: var(--s-7) var(--gutter);
   color: var(--ink-soft);
 }

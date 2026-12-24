@@ -14,6 +14,12 @@ test('each page of the sitemap exists and names its own address', async () => {
   }
 })
 
+test('each page served names itself in a heading, before any script', async () => {
+  for (const page of ['index.html', 'fr/index.html', 'room/index.html', 'move.html']) {
+    assert.equal((await read(page)).match(/<h1[ >]/g)?.length, 1, `${page} has no single h1`)
+  }
+})
+
 test('the glass and the French page name each other, and a room is not offered to search engines', async () => {
   const sitemap = await read('sitemap.xml')
   assert.ok(sitemap.includes(`<loc>${site}fr/</loc>`))
