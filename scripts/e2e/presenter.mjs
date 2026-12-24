@@ -196,6 +196,9 @@ try {
   const rightEdge = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth,
     ...[...document.querySelectorAll('body *')].filter(e => !e.closest('.float-layer, .visually-hidden, svg')).map(e => Math.floor(e.getBoundingClientRect().right))))
   const desk = await page(null, PHONE)
+  await desk.goto(`${BASE}/`)
+  const home = await desk.evaluate(() => document.documentElement.scrollWidth)
+  check('the home page fits a small phone', home <= 360, String(home))
   await desk.goto(`${BASE}/room/`)
   await desk.waitForSelector('.gate h1')
   check('the first screen fits a small phone', (await rightEdge(desk)) <= 360, String(await rightEdge(desk)))

@@ -645,6 +645,11 @@ kbd {
 }
 
 @media (max-width: 860px) {
+  /* One column: the eleven gaps of twelve are wider than a small phone. */
+  .how {
+    column-gap: 0;
+  }
+
   .product-room,
   .product-widget {
     grid-column: 1 / -1;
