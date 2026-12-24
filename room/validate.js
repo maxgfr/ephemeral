@@ -4,6 +4,7 @@
 export const MAX_TEXT = 200
 export const MAX_OPTION = 80
 export const MAX_QUESTIONS = 200
+export const MAX_PER_PEER = 10 // questions
 // Phones drop a longer state unread, so the presenter keeps it below that.
 export const MAX_PAYLOAD = 64_000
 // A pqbox-max signature is 4,729 bytes, so 9,458 hex chars (room/identity.js

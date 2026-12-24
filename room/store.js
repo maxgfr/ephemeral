@@ -8,9 +8,8 @@
 // way a reload (new peerId) replaces a vote instead of adding one.
 
 import { randomId } from '../core/ids.js'
-import { MAX_PAYLOAD, MAX_QUESTIONS } from './validate.js'
+import { MAX_PAYLOAD, MAX_PER_PEER, MAX_QUESTIONS } from './validate.js'
 
-const MAX_PER_PEER = 10
 // Room for what the presenter's page adds to a snapshot (session, `more`).
 const ENVELOPE = 200
 

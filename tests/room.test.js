@@ -401,6 +401,44 @@ test('a question that got lost can be sent again, and is there once', async () =
   assert.equal(note.textContent, '')
 })
 
+test('a phone at its ten questions is told so, not to send again', async () => {
+  const [host, guest] = [await presenter(), await phone()]
+  connect(host, guest)
+  await advance(500)
+  const [note, again] = [guest.$('.ask-note'), guest.$('.ask').querySelector('.chip-btn')]
+  for (let i = 1; i <= 9; i++) {
+    await guest.ask(`Question ${i}?`)
+    await advance(10_000)
+  }
+  // The next two leave before the presenter's screen shows the tenth.
+  await guest.ask('Question 10?')
+  await guest.ask('Question 11?')
+  await advance(9000)
+  assert.equal(host.$$('.question').length, 10)
+  assert.match(note.textContent, /already have 10 questions/)
+  assert.equal(again.hidden, true)
+
+  await guest.ask('Question 12?')
+  assert.match(note.textContent, /already have 10 questions/)
+  assert.equal(guest.$('#ask-text').value, 'Question 12?')
+  await advance(9000)
+  assert.equal(again.hidden, true)
+})
+
+test('a phone is told that the presenter has no room for more questions', async () => {
+  const [host, guest] = [await presenter(), await phone()]
+  connect(host, guest)
+  await advance(500)
+  for (let i = 0; i < 200; i++) {
+    host.receive('ask', { id: `q${i}`, text: 'Why?', voter: `v${i % 20}` }, `peer${i}`)
+  }
+  await advance(1000)
+  await guest.ask('Me too?')
+  await advance(9000)
+  assert.match(guest.$('.ask-note').textContent, /list is full/)
+  assert.equal(guest.$('.ask').querySelector('.chip-btn').hidden, true)
+})
+
 test('a question being typed survives a reload, until it is sent', async () => {
   const [host, guest] = [await presenter(), await phone()]
   guest.$('#ask-text').value = 'Half a quest'

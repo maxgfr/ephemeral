@@ -10,7 +10,7 @@ import { h, putOff, replaceKeepingFocus } from './dom.js'
 import { icons } from './icons.js'
 import { isOldHello, verifyHello } from './identity.js'
 import { channelOf, provenChannel } from './channel.js'
-import { validSigned, validState, validVote, MAX_TEXT } from './validate.js'
+import { validSigned, validState, validVote, MAX_PER_PEER, MAX_QUESTIONS, MAX_TEXT } from './validate.js'
 import { roomName, REACTIONS, HELLO_TIMEOUT_MS, CHALLENGE_MS, RELAY_GRACE_MS, LIMITS } from './protocol.js'
 
 const STATUS = {
@@ -382,13 +382,23 @@ export function startAudience(app, roomId) {
   // tells that one got lost. The presenter keeps one of each ID.
   const unseen = new Map() // id -> text
   let unseenTimer = 0
+  // Why the presenter's screen takes no other question from this phone, however often it is sent.
+  function noRoom() {
+    const qs = state?.questions ?? []
+    if (qs.filter(q => me.asked.includes(q.id)).length >= MAX_PER_PEER) {
+      return `Not added: you already have ${MAX_PER_PEER} questions in the list, the most one person can ask.`
+    }
+    return qs.length + (state?.more ?? 0) >= MAX_QUESTIONS ? 'Not added: the presenter’s list is full.' : ''
+  }
   function watchUnseen() {
     clearTimeout(unseenTimer)
     askAgain.hidden = true
     unseenTimer = setTimeout(() => {
       if (!unseen.size || state?.more) return // it may be past the end of a full list
-      askNote.textContent = 'The presenter’s screen does not show your question yet.'
-      askAgain.hidden = false
+      const full = noRoom()
+      if (full) unseen.clear()
+      askNote.textContent = full || 'The presenter’s screen does not show your question yet.'
+      askAgain.hidden = !!full
     }, UNSEEN_MS)
   }
   function sendAgain() {
@@ -405,6 +415,11 @@ export function startAudience(app, roomId) {
     e.preventDefault()
     const text = textarea.value.trim()
     if (!text) return
+    const full = noRoom()
+    if (full) {
+      askNote.textContent = full
+      return
+    }
     const id = randomId(6)
     const sent = toHost('ask', { id, text })
     if (!sent) {
