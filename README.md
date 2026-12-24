@@ -1,6 +1,8 @@
 # Ephemeral
 
-Serverless real-time presence and audience interaction over WebRTC. Live rooms for talks (reactions, polls, Q&A) and a one-line widget for static sites. No account, no backend: browsers connect peer to peer through [Trystero](https://github.com/dmotz/trystero) and public Nostr relays, and the whole thing is static files on GitHub Pages.
+Run live polls, questions and reactions during a talk: people join from their phones by scanning a code. Live rooms for talks (reactions, polls, Q&A) and a one-line widget for static sites. No account, no backend: browsers connect peer to peer through [Trystero](https://github.com/dmotz/trystero) and public Nostr relays, and the whole thing is static files on GitHub Pages.
+
+[![Demo: a speaker opens a live poll, the audience votes from their phones and sends questions](docs/demo.webp)](https://ephemeral.maxgfr.fr/)
 
 - **Site:** https://ephemeral.maxgfr.fr/
 - **Room:** https://ephemeral.maxgfr.fr/room/
