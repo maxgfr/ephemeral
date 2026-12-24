@@ -18,7 +18,8 @@ export const CHALLENGE_MS = 5_000
 // Relays drop and come back: only say so when none has answered for that long.
 export const RELAY_GRACE_MS = 10_000
 export const isNonce = v => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v)
-// [rate per second, burst], applied on send and, per peer, on receive.
+// [rate per second, burst], applied on send and, per peer, on receive (the
+// presenter allows twice the burst, see room/host.js).
 export const LIMITS = { react: [4, 8], vote: [1, 3], ask: [1, 3], upvote: [1, 3] }
 
 export const stateKey = roomId => `ephemeral-state-${roomId}`

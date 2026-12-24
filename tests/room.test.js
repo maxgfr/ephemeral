@@ -401,6 +401,34 @@ test('a question that got lost can be sent again, and is there once', async () =
   assert.equal(note.textContent, '')
 })
 
+test('upvotes that the network delivered in a bunch all count', async () => {
+  const [host, guest] = [await presenter(), await phone()]
+  connect(host, guest)
+  await advance(500)
+  for (const text of ['One', 'Two', 'Three', 'Four']) {
+    await guest.ask(text)
+    await advance(1500)
+  }
+  globalThis.localStorage = memoryStorage() // another phone: these questions are not its own
+  const reader = await phone('reader')
+  connect(host, reader)
+  await advance(500)
+  const upvote = text => reader.$$('.question').find(q => q.textContent.includes(text)).querySelector('.upvote').click()
+
+  // The phone keeps to its pace: three at once, the fourth a second later. The first three are slow.
+  host.held = []
+  for (const text of ['One', 'Two', 'Three']) upvote(text)
+  await advance(400)
+  const late = host.held
+  host.held = null
+  for (const m of late) host.receive(...m)
+  await advance(600)
+  upvote('Four')
+  await advance(1000)
+  assert.deepEqual(host.$$('.question-votes').map(e => e.textContent), ['1', '1', '1', '1'])
+  assert.deepEqual(reader.$$('.upvote').map(e => e.textContent), ['1', '1', '1', '1'])
+})
+
 test('a phone at its ten questions is told so, not to send again', async () => {
   const [host, guest] = [await presenter(), await phone()]
   connect(host, guest)

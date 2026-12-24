@@ -194,7 +194,9 @@ export async function startHost(app, roomId, host) {
 
   /* ---------- Incoming ---------- */
 
-  const limits = Object.fromEntries(Object.entries(LIMITS).map(([k, [rate, burst]]) => [k, limiter(rate, burst)]))
+  // Twice the burst phones allow themselves: a slow network delivers in a bunch
+  // what they sent evenly, and nothing tells them that a message was dropped.
+  const limits = Object.fromEntries(Object.entries(LIMITS).map(([k, [rate, burst]]) => [k, limiter(rate, burst * 2)]))
 
   mesh.action('react').on((emoji, peerId) => {
     if (isAllowed(REACTIONS, emoji) && limits.react(peerId)) {
