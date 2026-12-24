@@ -425,6 +425,36 @@ test('a phone at its ten questions is told so, not to send again', async () => {
   assert.equal(again.hidden, true)
 })
 
+test('a question the presenter hid still counts, and the phone says so', async () => {
+  const [host, guest] = [await presenter(), await phone()]
+  connect(host, guest)
+  await advance(500)
+  for (let i = 1; i <= 10; i++) {
+    await guest.ask(`Question ${i}?`)
+    await advance(10_000)
+  }
+  host.$$('.chip-btn').find(b => b.textContent === 'Hide' || b.html?.includes('Hide')).click()
+  await advance(500)
+  assert.equal(guest.$$('.question').length, 9)
+
+  const refused = async page => {
+    const [note, again] = [page.$('.ask-note'), page.$('.ask').querySelector('.chip-btn')]
+    await page.ask('One more?')
+    await advance(9000)
+    assert.match(note.textContent, /already have 10 questions.*hid/)
+    assert.equal(again.hidden, true)
+  }
+  await refused(guest)
+  assert.equal(host.$$('.question').length, 10)
+
+  // The phone still knows once its page was loaded again.
+  disconnect(host, guest)
+  const back = await phone('again')
+  connect(host, back)
+  await advance(500)
+  await refused(back)
+})
+
 test('a phone is told that the presenter has no room for more questions', async () => {
   const [host, guest] = [await presenter(), await phone()]
   connect(host, guest)

@@ -24,7 +24,7 @@ const STATUS = {
 }
 
 // Kept on this phone only: what I voted (and what the presenter's screen said
-// it counted), asked and upvoted, plus a random
+// it counted), asked (and which of these it had) and upvoted, plus a random
 // voter id so a reload replaces my vote instead of adding one.
 function remember(key, fallback) {
   try {
@@ -40,7 +40,7 @@ const UNSEEN_MS = 8_000
 export function startAudience(app, roomId) {
   const mesh = openRoom(roomName(roomId))
   const memKey = `ephemeral-me-${roomId}`
-  const me = remember(memKey, { votes: {}, counted: {}, asked: [], upvoted: [], voter: randomId(8) })
+  const me = remember(memKey, { votes: {}, counted: {}, asked: [], added: [], upvoted: [], voter: randomId(8) })
   const save = () => {
     try {
       localStorage.setItem(memKey, JSON.stringify(me))
@@ -200,6 +200,11 @@ export function startAudience(app, roomId) {
     // A freshly opened poll pulls the audience to the poll tab.
     if (s.poll?.open && s.poll.id !== lastPollId && me.votes[s.poll.id] === undefined) setTab('poll')
     lastPollId = s.poll?.id ?? null
+    const added = s.questions.map(q => q.id).filter(id => me.asked.includes(id) && !me.added.includes(id))
+    if (added.length) {
+      me.added.push(...added)
+      save()
+    }
     renderPoll()
     renderQuestions()
   }
@@ -390,12 +395,18 @@ export function startAudience(app, roomId) {
     }
     return qs.length + (state?.more ?? 0) >= MAX_QUESTIONS ? 'Not added: the presenter’s list is full.' : ''
   }
+  // A question the presenter hid left the list, but still counts. Only said about a question that
+  // did not show up: after a reload that lost the room, the presenter takes ten again.
+  function hiddenCount() {
+    if (me.added.length < MAX_PER_PEER) return ''
+    return `Not added: you already have ${MAX_PER_PEER} questions, the most one person can ask. Those the presenter hid count too.`
+  }
   function watchUnseen() {
     clearTimeout(unseenTimer)
     askAgain.hidden = true
     unseenTimer = setTimeout(() => {
       if (!unseen.size || state?.more) return // it may be past the end of a full list
-      const full = noRoom()
+      const full = noRoom() || hiddenCount()
       if (full) unseen.clear()
       askNote.textContent = full || 'The presenter’s screen does not show your question yet.'
       askAgain.hidden = !!full
