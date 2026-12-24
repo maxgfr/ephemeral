@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Ephemeral : sondage en direct et questions, sans compte</title>
+<meta name="description" content="Faites voter une salle, recueillez les questions et les réactions depuis les téléphones, avec un QR code. Sans compte ni application, pour cours et réunions.">
+<link rel="canonical" href="https://ephemeral.maxgfr.fr/fr/">
+<link rel="alternate" hreflang="en" href="https://ephemeral.maxgfr.fr/">
+<link rel="alternate" hreflang="fr" href="https://ephemeral.maxgfr.fr/fr/">
+<link rel="alternate" hreflang="x-default" href="https://ephemeral.maxgfr.fr/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ephemeral">
+<meta property="og:title" content="Ephemeral : sondage en direct et questions, sans compte">
+<meta property="og:description" content="Faites voter une salle, recueillez les questions et les réactions depuis les téléphones, avec un QR code. Sans compte ni application, pour cours et réunions.">
+<meta property="og:url" content="https://ephemeral.maxgfr.fr/fr/">
+<meta property="og:image" content="https://ephemeral.maxgfr.fr/site/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Ephemeral","url":"https://ephemeral.maxgfr.fr/","description":"Faites voter une salle, recueillez les questions et les réactions depuis les téléphones, avec un QR code. Sans compte ni application, pour cours et réunions.","image":"https://ephemeral.maxgfr.fr/site/og.png","applicationCategory":"CommunicationApplication","operatingSystem":"Any","inLanguage":["en"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/ephemeral","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../site/favicon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#8a5a00;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#8a5a00 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+code{font-size:.9em;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header><img src="../site/favicon.svg" alt="" width="40" height="40"><a class="name" href="../">Ephemeral</a><a class="lang" hreflang="en" lang="en" href="../">In English</a></header>
+<main>
+<h1>Faire voter une salle depuis les téléphones</h1>
+<p>Ephemeral affiche un QR code sur votre écran. Le public le scanne et peut aussitôt voter à vos sondages, poser des questions ou envoyer une réaction. Personne ne crée de compte et il n’y a rien à installer.</p>
+<p>C’est fait pour un cours, une réunion ou une conférence de quelques dizaines de personnes. L’interface est en anglais.</p>
+<p><a class="open" href="../">Voir Ephemeral (en anglais)</a></p>
+<h2>Pendant votre présentation</h2>
+<p>Ouvrez une salle avec Create a room et projetez la page. La touche F passe en plein écran, Q replie le QR code une fois tout le monde entré.</p>
+<p>Un sondage a de deux à quatre réponses, et les barres avancent en direct. Les questions sont classées selon les votes du public ; vous pouvez les marquer comme traitées ou les masquer. À la fin, un bouton enregistre les résultats et les questions visibles dans un fichier CSV.</p>
+<h2>Un compteur de lecteurs pour un site</h2>
+<p>Ephemeral propose aussi une balise à coller dans une page web. Les lecteurs voient combien ils sont, peuvent envoyer un emoji que tous voient passer, et repèrent où en sont les autres dans le texte. Quand quelqu’un est seul sur la page, rien ne s’affiche.</p>
+<h2>Où passent les votes</h2>
+<p>Les navigateurs se parlent directement. Les votes, les questions et les réactions ne vont sur aucun serveur, et il n’y a ni cookie ni mesure d’audience. L’état de la salle est gardé dans le navigateur de la personne qui présente, pour survivre à un rechargement.</p>
+<p>Une connexion directe montre à chacun l’adresse IP des autres. Les relais publics qui mettent les navigateurs en contact, et les serveurs de Google et de Cloudflare qui les aident à se joindre, la voient aussi. Pour le RGPD, c’est une donnée personnelle : prévenez vos participants dans un cadre professionnel.</p>
+<h2>Limites à connaître</h2>
+<ul>
+<li>Au-delà de quelques dizaines de personnes, les téléphones peinent. Ne le prévoyez pas pour un amphithéâtre de 500 places.</li>
+<li>Environ une personne sur dix peut rester bloquée sur « Connecting », à cause de certains réseaux d’entreprise, d’école ou de téléphonie.</li>
+<li>Quelqu’un de décidé peut voter deux fois. N’y organisez pas un vote qui engage.</li>
+</ul>
+<h2>Questions</h2>
+<h3>Le public doit-il installer une application ?</h3>
+<p>Non. Le QR code ouvre une page dans le navigateur du téléphone.</p>
+<h3>Que se passe-t-il si je ferme l’onglet ?</h3>
+<p>La page <code>/room/</code> liste les cinq dernières salles de ce navigateur qui contiennent un sondage ou une question. Vous pouvez y revenir ou les supprimer.</p>
+<h3>Les réponses sont-elles anonymes ?</h3>
+<p>Aucun nom n’est demandé, et l’écran n’affiche que des totaux. L’adresse IP reste visible des autres participants, comme expliqué plus haut.</p>
+<h3>Est-ce gratuit ?</h3>
+<p>Oui, sans version payante. Le code est public, sous licence MIT.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/ephemeral">Code source sur GitHub</a>. Fait par <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Autres apps : <a href="https://agora.maxgfr.fr/">agora</a>, <a href="https://slotmatch.maxgfr.fr/">slotmatch</a>.</p>
+</footer>
+</body>
+</html>
