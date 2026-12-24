@@ -22,6 +22,11 @@ test('validAsk trims, strips control characters and caps the length', () => {
   assert.equal(validAsk({ id: 'x'.repeat(40), text: 'hi' }), null)
 })
 
+test('a question typed on several lines keeps its words apart', () => {
+  assert.equal(validAsk({ id: 'a1', text: 'Can we\nstart?\r\n\tNow\u2028or later' }).text, 'Can we start? Now or later')
+  assert.equal(validAsk({ id: 'a1', text: '\n \u200b\n' }), null)
+})
+
 test('validUpvote wants a question id', () => {
   assert.deepEqual(validUpvote({ questionId: 'q1' }), { questionId: 'q1' })
   assert.equal(validUpvote({ questionId: 1 }), null)

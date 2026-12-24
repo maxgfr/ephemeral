@@ -15,9 +15,10 @@ const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isId = v => typeof v === 'string' && /^[a-z0-9]{1,32}$/i.test(v)
 const isCount = v => Number.isInteger(v) && v >= 0
 // Drop control and bidi/invisible characters (ZWJ stays, emoji need it),
-// collapse whitespace to single spaces.
+// collapse whitespace to single spaces. Line breaks and tabs are both: they
+// become a space first, or the words around them would be glued together.
 // eslint-disable-next-line no-control-regex
-const clean = s => s.replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u2028-\u202e]/g, '').replace(/\s+/g, ' ').trim()
+const clean = s => s.replace(/\s+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u2028-\u202e]/g, '').replace(/\s+/g, ' ').trim()
 const shortText = (v, max) => typeof v === 'string' && v.length <= max * 2 && clean(v).length > 0 && clean(v).length <= max
 
 // Optional stable voter id (kept in the phone's localStorage), so a reload
