@@ -107,10 +107,11 @@ All rooms use the Trystero app ID `ephemeral-v1`, with prefixed room names (`roo
 | `counted` | presenter → who voted | `{ pollId, option }`, once that vote is in the tally |
 | `ask` | audience → presenter | `{ id, text, voter }`, at most 200 characters |
 | `upvote` | audience → presenter | `{ questionId, voter }` |
+| `upvoted` | presenter → who upvoted | `{ questionId }`, once that upvote is in the count |
 
 `voter` is optional. A connection is one participant: once a peer has voted, asked or upvoted, with or without a voter ID, the presenter refuses any other ID from it, and leaving the ID out changes nothing. A phone that reconnects sends the same ID and stays the same participant.
 
-`counted` and `more` are additions: pages from before them ignore both. A phone on a new page, facing a presenter's page from before, shows its vote as not confirmed, although it is counted.
+`counted`, `upvoted` and `more` are additions: pages from before them ignore all three. A phone on a new page, facing a presenter's page from before, shows its vote or its upvote as not confirmed, although it is counted.
 
 A phone refuses a `state` payload over 64,000 characters. Past that, which takes about 200 long questions, the presenter sends the first questions of the list, and `more` is the number of those that only its own screen shows.
 

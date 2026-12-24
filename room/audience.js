@@ -10,7 +10,7 @@ import { h, putOff, replaceKeepingFocus } from './dom.js'
 import { icons } from './icons.js'
 import { isOldHello, verifyHello } from './identity.js'
 import { channelOf, provenChannel } from './channel.js'
-import { validSigned, validState, validVote, MAX_PER_PEER, MAX_QUESTIONS, MAX_TEXT } from './validate.js'
+import { validSigned, validState, validUpvote, validVote, MAX_PER_PEER, MAX_QUESTIONS, MAX_TEXT } from './validate.js'
 import { roomName, REACTIONS, HELLO_TIMEOUT_MS, CHALLENGE_MS, RELAY_GRACE_MS, LIMITS } from './protocol.js'
 
 const STATUS = {
@@ -24,8 +24,9 @@ const STATUS = {
 }
 
 // Kept on this phone only: what I voted (and what the presenter's screen said
-// it counted), asked (and which of these it had) and upvoted, plus a random
-// voter id so a reload replaces my vote instead of adding one.
+// it counted), asked (and which of these it had) and upvoted (and which of
+// these it did not confirm), plus a random voter id so a reload replaces my
+// vote instead of adding one.
 function remember(key, fallback) {
   try {
     return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }
@@ -40,7 +41,7 @@ const UNSEEN_MS = 8_000
 export function startAudience(app, roomId) {
   const mesh = openRoom(roomName(roomId))
   const memKey = `ephemeral-me-${roomId}`
-  const me = remember(memKey, { votes: {}, counted: {}, asked: [], added: [], upvoted: [], voter: randomId(8) })
+  const me = remember(memKey, { votes: {}, counted: {}, asked: [], added: [], upvoted: [], unconfirmed: [], voter: randomId(8) })
   const save = () => {
     try {
       localStorage.setItem(memKey, JSON.stringify(me))
@@ -461,6 +462,47 @@ export function startAudience(app, roomId) {
   const qMore = h('p', { class: 'ask-note' })
   viewQ.append(askForm, qEmpty, qList, qMore)
 
+  // Upvotes on their way. The presenter's screen answers at once; without an
+  // answer after that long, the phone offers to send the upvote again.
+  const upvoting = new Map() // question id -> timer
+
+  async function upvote(id) {
+    const sent = toHost('upvote', { questionId: id })
+    if (!sent) return
+    const again = me.upvoted.includes(id)
+    if (!again) me.upvoted.push(id)
+    if (!me.unconfirmed.includes(id)) me.unconfirmed.push(id)
+    save()
+    clearTimeout(upvoting.get(id))
+    upvoting.set(id, setTimeout(() => settle(id), UNSEEN_MS))
+    renderQuestions()
+    if (await sent) return
+    if (!me.unconfirmed.includes(id)) return
+    // The one from before may have arrived: it stays unconfirmed.
+    if (!again) {
+      me.upvoted = me.upvoted.filter(x => x !== id)
+      unmark(id)
+    }
+    settle(id)
+  }
+  function settle(id) {
+    clearTimeout(upvoting.get(id))
+    upvoting.delete(id)
+    renderQuestions()
+  }
+  function unmark(id) {
+    me.unconfirmed = me.unconfirmed.filter(x => x !== id)
+    save()
+  }
+
+  // A page from before this message never says so, and the upvote then stays unconfirmed.
+  mesh.action('upvoted').on((d, peerId) => {
+    const u = validUpvote(d)
+    if (!u || peerId !== hostPeerId || !onHost() || !me.unconfirmed.includes(u.questionId)) return
+    unmark(u.questionId)
+    settle(u.questionId)
+  })
+
   function renderQuestions() {
     if (putOff(qList, renderQuestions)) return
     const qs = state?.questions ?? []
@@ -475,28 +517,21 @@ export function startAudience(app, roomId) {
       askAgain.hidden = true
     }
     replaceKeepingFocus(qList, qs.map(q => {
-      const up = me.upvoted.includes(q.id)
+      const sending = upvoting.has(q.id)
+      const unsure = me.unconfirmed.includes(q.id) && !sending
+      const up = me.upvoted.includes(q.id) && !unsure && !sending
       const mine = me.asked.includes(q.id)
       return h('li', { class: 'question', 'data-answered': String(q.answered) },
         h('p', { class: 'question-text' }, q.text),
         h('div', { class: 'question-meta' },
           mine ? h('span', { class: 'tag' }, 'Yours') : null,
-          q.answered ? h('span', { class: 'tag tag-done' }, 'Answered') : null),
+          q.answered ? h('span', { class: 'tag tag-done' }, 'Answered') : null,
+          unsure ? h('span', { class: 'tag' }, 'Upvote not confirmed. Tap again to resend.') : null),
         h('button', {
           class: 'upvote', type: 'button', 'data-key': `u-${q.id}`, 'aria-pressed': String(up),
-          'aria-label': `${up ? 'Upvoted' : 'Upvote'}, ${q.votes} ${q.votes === 1 ? 'vote' : 'votes'}`,
-          disabled: up || mine || status !== 'live',
-          onclick: async () => {
-            const sent = toHost('upvote', { questionId: q.id })
-            if (!sent) return
-            me.upvoted.push(q.id)
-            save()
-            renderQuestions()
-            if (await sent) return
-            me.upvoted = me.upvoted.filter(x => x !== q.id)
-            save()
-            renderQuestions()
-          },
+          'aria-label': `${up ? 'Upvoted' : sending ? 'Sending your upvote' : 'Upvote'}, ${q.votes} ${q.votes === 1 ? 'vote' : 'votes'}`,
+          disabled: up || sending || mine || status !== 'live',
+          onclick: () => upvote(q.id),
         }, h('span', { html: icons.up }), h('span', { class: 'num' }, String(q.votes))),
       )
     }))

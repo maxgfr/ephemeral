@@ -401,6 +401,62 @@ test('a question that got lost can be sent again, and is there once', async () =
   assert.equal(note.textContent, '')
 })
 
+test('an upvote is shown as counted once the presenter counted it, not before', async () => {
+  const [host, guest] = [await presenter(), await phone()]
+  connect(host, guest)
+  await advance(500)
+  await guest.ask('When is lunch?')
+  await advance(1000)
+  globalThis.localStorage = memoryStorage() // another phone: the question is not its own
+  const saved = () => JSON.parse(localStorage.getItem(`ephemeral-me-${roomId}`))
+  const reader = await phone('reader')
+  connect(host, reader)
+  await advance(500)
+  const button = page => page.$('.upvote')
+  const pressed = page => button(page).attributes.get('aria-pressed')
+
+  // It could not leave the phone: as if it was never tapped.
+  reader.fate = () => 'reject'
+  button(reader).click()
+  assert.equal(pressed(reader), 'false')
+  await advance(1000)
+  assert.equal(pressed(reader), 'false')
+  assert.equal(button(reader).disabled, false)
+  assert.deepEqual([saved().upvoted, saved().unconfirmed], [[], []])
+
+  // Lost on the way: Trystero does not tell, so the phone must not pretend.
+  reader.fate = name => (name === 'upvote' ? 'lose' : 'deliver')
+  button(reader).click()
+  await advance(1000)
+  assert.equal(pressed(reader), 'false')
+  assert.equal(button(reader).disabled, true)
+  await advance(8000)
+  assert.equal(button(reader).disabled, false)
+  assert.match(reader.$('.question').textContent, /not confirmed/)
+  assert.equal(button(reader).textContent, '0')
+
+  // The answer lost: sent again, it is counted once.
+  reader.fate = () => 'deliver'
+  host.fate = name => (name === 'upvoted' ? 'lose' : 'deliver')
+  button(reader).click()
+  await advance(9000)
+  assert.equal(pressed(reader), 'false')
+  host.fate = () => 'deliver'
+  button(reader).click()
+  await advance(1000)
+  assert.equal(pressed(reader), 'true')
+  assert.doesNotMatch(reader.$('.question').textContent, /not confirmed/)
+  assert.equal(button(reader).textContent, '1')
+  assert.deepEqual([saved().upvoted.length, saved().unconfirmed], [1, []])
+
+  // What a page from before saved is taken as it stood, and it reads what this one saves.
+  localStorage.setItem(`ephemeral-me-${roomId}`, JSON.stringify({ ...saved(), unconfirmed: undefined }))
+  const back = await phone('back')
+  connect(host, back)
+  await advance(500)
+  assert.equal(pressed(back), 'true')
+})
+
 test('upvotes that the network delivered in a bunch all count', async () => {
   const [host, guest] = [await presenter(), await phone()]
   connect(host, guest)

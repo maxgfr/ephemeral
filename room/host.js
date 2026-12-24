@@ -110,6 +110,7 @@ export async function startHost(app, roomId, host) {
   const helloAction = mesh.action('hello')
   const askAction = mesh.action('ask-id')
   const countedAction = mesh.action('counted')
+  const upvotedAction = mesh.action('upvoted')
   // One per page load: states from an earlier load, however signed, are not of this one.
   const session = randomId(16)
   const asked = new Map() // peerId -> the nonce we sent them
@@ -220,7 +221,10 @@ export async function startHost(app, roomId, host) {
   mesh.action('upvote').on((d, peerId) => {
     const u = validUpvote(d)
     const who = u && store.identify(peerId, u.voter)
-    if (who && limits.upvote(peerId) && store.upvote(who, u)) changed()
+    if (!who || !limits.upvote(peerId)) return
+    if (store.upvote(who, u)) changed()
+    // As for a vote: also when it is sent again.
+    if (store.upvoted(who, u)) upvotedAction.send({ questionId: u.questionId }, peerId)
   })
 
   /* ---------- Poll panel ---------- */

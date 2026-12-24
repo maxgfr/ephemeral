@@ -110,6 +110,11 @@ export function createStore(saved = {}) {
       return true
     },
 
+    // Whether this participant's upvote is in the count.
+    upvoted(who, { questionId }) {
+      return questions.get(questionId)?.upvoters.has(who) ?? false
+    },
+
     setAnswered(id, answered) {
       const q = questions.get(id)
       if (q) q.answered = answered

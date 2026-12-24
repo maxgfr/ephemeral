@@ -8,6 +8,7 @@
 //   counted host -> voter (targeted)     { pollId, option }, once the vote is in the tally
 //   ask     audience -> host (targeted)  { id, text <= 200 }
 //   upvote  audience -> host (targeted)  { questionId }
+//   upvoted host -> upvoter (targeted)   { questionId }, once the upvote is in the count
 import { DEFAULT_REACTIONS } from '../core/emoji.js'
 
 export const roomName = roomId => `room-${roomId}`
